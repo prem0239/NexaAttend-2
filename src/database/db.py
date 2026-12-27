@@ -1,0 +1,308 @@
+"""One isolated SQLite database per demo session, or a private PostgreSQL schema."""
+
+import sqlite3
+import json
+import secrets
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+
+
+class Conflict(ValueError):
+    pass
+
+
+class Store:
+    def __init__(self, dsn="", *, local_test=False):
+        self.dsn = dsn
+        self.local_test = local_test
+        if not dsn:
+            self.mem = sqlite3.connect(":memory:", check_same_thread=False)
+            self.mem.row_factory = sqlite3.Row
+            self.mem.execute("PRAGMA foreign_keys=ON")
+            self.mem.executescript(SCHEMA)
+
+    def connect(self):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        return psycopg.connect(
+            self.dsn,
+            sslmode="disable" if self.local_test else "require",
+            row_factory=dict_row,
+            connect_timeout=8,
+            prepare_threshold=None,
+        )
+
+    def init_schema(self):
+        if self.dsn:
+            with self.connect() as conn:
+                conn.execute("CREATE SCHEMA IF NOT EXISTS nexa_v2")
+                conn.execute("REVOKE ALL ON SCHEMA nexa_v2 FROM PUBLIC")
+                conn.execute("SET LOCAL search_path TO nexa_v2")
+                for sql in SCHEMA.split(";"):
+                    if sql.strip():
+                        conn.execute(sql)
+                conn.execute("REVOKE ALL ON ALL TABLES IN SCHEMA nexa_v2 FROM PUBLIC")
+
+    @contextmanager
+    def tx(self):
+        with self.connect() if self.dsn else self.mem as conn:
+            if self.dsn:
+                conn.execute("SET LOCAL search_path TO nexa_v2")
+
+            def q(sql, *args):
+                return conn.execute(sql.replace("?", "%s") if self.dsn else sql, args)
+
+            yield q
+
+    def list(self, sql, *args):
+        with self.tx() as q:
+            return [dict(x) for x in q(sql, *args).fetchall()]
+
+    def get(self, sql, *args):
+        rows = self.list(sql, *args)
+        return rows[0] if rows else None
+
+    def person(self, uid):
+        return self.get(
+            "SELECT id,name,email,role,face_gate FROM people WHERE id=?", uid
+        )
+
+    def register(self, uid, email, name, role):
+        if not uid or not email or not name.strip() or len(name) > 80:
+            raise ValueError("Missing profile fields")
+        with self.tx() as q:
+            q(
+                "INSERT INTO people(id,email,name,role) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                uid,
+                email.lower(),
+                name.strip(),
+                role,
+            )
+        row = self.person(uid)
+        if row["email"] != email.lower() or row["role"] != role:
+            raise PermissionError("Account information changed")
+        return row
+
+    def update_templates(self, uid, face=None, voice=None, gate=False, remove=False):
+        with self.tx() as q:
+            row = q(
+                "SELECT face,voice FROM people WHERE id=? AND role='student'", uid
+            ).fetchone()
+            if not row:
+                raise PermissionError()
+            f = json.dumps(face, allow_nan=False) if face is not None else row["face"]
+            v = (
+                json.dumps(voice, allow_nan=False)
+                if voice is not None
+                else row["voice"]
+            )
+            if remove:
+                f = v = None
+                gate = False
+            if gate and not f:
+                raise ValueError("Photo required")
+            q(
+                "UPDATE people SET face=?,voice=?,face_gate=? WHERE id=?",
+                f,
+                v,
+                int(gate),
+                uid,
+            )
+
+    def create_subject(self, uid, name, code, section):
+        name, code, section = (
+            name.strip(),
+            code.strip().upper(),
+            section.strip().upper(),
+        )
+        if (
+            not name
+            or not code
+            or not section
+            or max(map(len, (name, code, section))) > 80
+        ):
+            raise ValueError("Complete all fields")
+        sid = uuid4().hex
+        with self.tx() as q:
+            if not q(
+                "SELECT 1 FROM people WHERE id=? AND role='teacher'", uid
+            ).fetchone():
+                raise PermissionError()
+            if not q(
+                """INSERT INTO subjects VALUES(?,?,?,?,?,?)
+                     ON CONFLICT(teacher,code,section) DO NOTHING""",
+                sid,
+                uid,
+                name,
+                code,
+                section,
+                secrets.token_hex(6).upper(),
+            ).rowcount:
+                raise Conflict("This subject and section already exist.")
+        return sid
+
+    def subjects(self, uid):
+        return self.list(
+            """SELECT s.*,
+        (SELECT COUNT(*) FROM members WHERE subject=s.id AND approved=1) AS enrolled,
+        (SELECT COUNT(*) FROM lectures WHERE subject=s.id) AS total
+        FROM subjects s WHERE teacher=? ORDER BY name,section""",
+            uid,
+        )
+
+    def join(self, uid, invite):
+        with self.tx() as q:
+            subject = q(
+                "SELECT id FROM subjects WHERE invite=?", invite.strip().upper()
+            ).fetchone()
+            if (
+                not subject
+                or not q(
+                    "SELECT 1 FROM people WHERE id=? AND role='student'", uid
+                ).fetchone()
+            ):
+                raise ValueError("Check the join code")
+            return q(
+                """INSERT INTO members(subject,student) VALUES(?,?)
+                      ON CONFLICT(subject,student) DO NOTHING""",
+                subject["id"],
+                uid,
+            ).rowcount
+
+    def _owner(self, q, uid, sid, lock=False):
+        suffix = " FOR UPDATE" if lock and self.dsn else ""
+        if not q(
+            "SELECT 1 FROM subjects WHERE id=? AND teacher=?" + suffix, sid, uid
+        ).fetchone():
+            raise PermissionError()
+
+    def membership(self, uid, sid, student, action):
+        with self.tx() as q:
+            if action == "leave":
+                if uid != student:
+                    raise PermissionError()
+                q(
+                    "SELECT id FROM subjects WHERE id=?"
+                    + (" FOR UPDATE" if self.dsn else ""),
+                    sid,
+                ).fetchone()
+            else:
+                self._owner(q, uid, sid, True)
+            if action == "approve":
+                q(
+                    "UPDATE members SET approved=1 WHERE student=? AND subject=?",
+                    student,
+                    sid,
+                )
+            elif action in ("leave", "remove"):
+                q("DELETE FROM members WHERE student=? AND subject=?", student, sid)
+            else:
+                raise ValueError("Unknown action")
+
+    def roster(self, uid, sid, approved=1, profiles=False):
+        if profiles and not approved:
+            raise PermissionError()
+        more = ",p.face,p.voice" if profiles else ""
+        with self.tx() as q:
+            self._owner(q, uid, sid)
+            return [
+                dict(r)
+                for r in q(
+                    f"""SELECT p.id,p.name,p.email{more}
+                    FROM people p JOIN members m ON m.student=p.id
+                    WHERE subject=? AND approved=? ORDER BY p.name,p.id""",
+                    sid,
+                    approved,
+                ).fetchall()
+            ]
+
+    def save(self, uid, sid, day, period, marks):
+        date.fromisoformat(day)
+        if (
+            type(period) is not int
+            or not 1 <= period <= 24
+            or not marks
+            or any(type(v) != bool for v in marks.values())
+        ):
+            raise ValueError("Invalid lecture or unresolved status")
+        with self.tx() as q:
+            self._owner(q, uid, sid, True)
+            inserted = q(
+                """INSERT INTO lectures VALUES(?,?,?,?)
+                   ON CONFLICT(subject,day,period) DO NOTHING""",
+                sid,
+                day,
+                period,
+                datetime.now(timezone.utc).isoformat(),
+            ).rowcount
+            if not inserted:
+                old = {
+                    r["student"]: bool(r["present"])
+                    for r in q(
+                        "SELECT student,present FROM marks WHERE subject=? AND day=? AND period=?",
+                        sid,
+                        day,
+                        period,
+                    ).fetchall()
+                }
+                if old != marks:
+                    raise Conflict(
+                        "This period already has different marks. Open Records to check it."
+                    )
+                return "already_saved"
+            enrolled = {
+                r["student"]
+                for r in q(
+                    "SELECT student FROM members WHERE approved=1 AND subject=?", sid
+                ).fetchall()
+            }
+            if set(marks) != enrolled:
+                raise Conflict(
+                    "The roster changed. Discard the draft and review this class again."
+                )
+            data = [
+                (sid, day, period, student, int(present))
+                for student, present in marks.items()
+            ]
+            sql = "INSERT INTO marks VALUES(?,?,?,?,?)"
+            with_cursor = q("SELECT 1").connection.cursor()
+            try:
+                with_cursor.executemany(
+                    sql.replace("?", "%s") if self.dsn else sql, data
+                )
+            finally:
+                with_cursor.close()
+        return "saved"
+
+    def records(self, uid, sid):
+        with self.tx() as q:
+            self._owner(q, uid, sid)
+            return [
+                dict(r)
+                for r in q(
+                    """SELECT m.day,m.period,p.name,p.email,m.present FROM marks m
+                JOIN people p ON m.student=p.id WHERE m.subject=?
+                ORDER BY m.day DESC,m.period DESC,p.name,p.id""",
+                    sid,
+                ).fetchall()
+            ]
+
+    def student_subjects(self, uid):
+        return self.list(
+            """SELECT s.id,s.name,s.code,s.section,m.approved FROM subjects s
+             JOIN members m ON m.subject=s.id WHERE m.student=? ORDER BY s.name""",
+            uid,
+        )
+
+    def history(self, uid):
+        return self.list(
+            """SELECT s.id,s.name,s.code,m.day,m.period,m.present
+              FROM marks m JOIN subjects s ON s.id=m.subject WHERE m.student=?
+              ORDER BY m.day DESC,m.period DESC""",
+            uid,
+        )

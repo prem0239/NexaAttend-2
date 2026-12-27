@@ -1,0 +1,16 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+streamlit==1.69.0
+numpy==2.3.5
+pandas==2.2.3
+pillow>=11.3,<14
+supabase==2.34.3
+psycopg[binary]==3.3.11
+segno==1.6.6
+dlib-bin==20.0.1.post1
+face-recognition-models==0.3.0
+setuptools==80.10.2
+torch==2.8.0+cpu ; sys_platform == "linux" or sys_platform == "win32"
+torch==2.8.0 ; sys_platform == "darwin"
+resemblyzer==0.1.4
+librosa==0.11.0
+soundfile==0.14.0
