@@ -1,5 +1,7 @@
 # NexaAttend 2
 
+[Open the live demo](https://nexaattend-2.streamlit.app/)
+
 Prem Bhoi’s Streamlit attendance app for teachers and students. Built from [Nexa-Attendance](https://github.com/prem0239/Nexa-Attendance/tree/34041b472b37652846043b6372f526f72edddfcf) with independent account login, one register per class period and a fresh interface.
 
 ## Try the demo

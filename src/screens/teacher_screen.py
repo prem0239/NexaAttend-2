@@ -235,7 +235,7 @@ def capture(cfg, db, uid, subject):
         st.rerun()
     if unknown or duplicates:
         st.caption(
-            f"{unknown} unassigned face detections   ·   {duplicates} identical files skipped"
+            f"Unassigned faces: {unknown}   ·   Repeated files skipped: {duplicates}"
         )
 
     def save(marks):

@@ -33,20 +33,6 @@ def verify_linked_face(account_student_id, profile, faces, *, max_distance):
         return False
 
 
-def unique_roster(records):
-    by_id = {}
-    duplicates = 0
-    for item in records:
-        sid = int(item["student_id"])
-        if sid in by_id:
-            duplicates += 1
-            if item.get("name") != by_id[sid].get("name"):
-                raise ValueError("Conflicting student names. Check the roster.")
-        else:
-            by_id[sid] = item
-    return by_id, duplicates
-
-
 def match_photo(faces, roster, *, radius, gap):
     """One face can suggest one enrolled student. Never resolve a tie by row order."""
     radius, gap = _limit(radius), _limit(gap)

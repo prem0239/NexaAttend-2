@@ -22,8 +22,8 @@ def home_screen(cfg, db):
     if cfg.demo:
         hero(
             "Interactive demo",
-            "Class attendance, from both sides",
-            "Try a teacher’s register, then switch to a student to see the saved result.",
+            "Take attendance and check your records",
+            "Save a sample lecture as a teacher, then open a student’s history to see the result.",
         )
         a, b = st.columns(2, gap="medium")
         with a, st.container(border=True):
@@ -31,12 +31,20 @@ def home_screen(cfg, db):
             st.write(
                 "Review photo and voice suggestions, take attendance and export records."
             )
+            classes = {
+                s["id"]: f"{s['name']} · {s['section']}"
+                for s in db.subjects("demo-teacher")
+            }
+            start_subject = st.selectbox(
+                "Sample class", list(classes), format_func=classes.get
+            )
             if st.button(
                 "Open teacher portal",
                 type="primary",
                 width="stretch",
                 icon=":material/co_present:",
             ):
+                st.session_state.subject = start_subject
                 login(db.person("demo-teacher"), demo=True)
         with b, st.container(border=True):
             st.subheader("Student")
