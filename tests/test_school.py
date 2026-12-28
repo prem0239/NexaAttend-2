@@ -226,3 +226,21 @@ class School(TestCase):
         self.assertTrue(a.warning)
         self.signup.assert_not_called()
         self.assertNotIn("session", a.session_state)
+
+    def test_enrollment_after_store_code_reload(self):
+        """The same database settings must not pin a previous Store implementation."""
+        a = self.app
+        self.store.register("teacher", self.owner, "Teacher", "teacher")
+        sid = self.store.create_subject("teacher", "Test", "CS", "A")
+        invite = self.store.subjects("teacher")[0]["invite"]
+        from unittest.mock import Mock
+
+        updated = Mock(wraps=self.store)
+        with patch("src.database.db.Store", return_value=updated):
+            a.radio[0].set_value("New student").run()
+            for field, value in zip(a.text_input, [invite, "Example", "101"]):
+                field.set_value(value)
+            self.submit("Join class")
+            updated.lock_invite.assert_called_once()
+            self.assertEqual(len(self.store.roster("teacher", sid, 0)), 1)
+            self.assertIn("new_pass", a.session_state)

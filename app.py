@@ -10,11 +10,12 @@ from src.screens.teacher_screen import teacher_screen
 from src.ui.base_layout import theme, banner, logout
 
 
-@st.cache_resource(show_spinner=False)
-def school_store(dsn):
-    db = Store(dsn)
-    db.check_schema()
-    return db
+@st.cache_resource(show_spinner=False, ttl=300)
+def schema_ready(dsn):
+    # Cache only the check. A cached Store would retain old methods after
+    # Streamlit reloads the database module during an in-place deployment.
+    Store(dsn).check_schema()
+    return True
 
 
 def main():
@@ -31,7 +32,8 @@ def main():
                 st.session_state.demo_db = demo_store()
             db = st.session_state.demo_db
         else:
-            db = school_store(cfg.dsn)
+            schema_ready(cfg.dsn)
+            db = Store(cfg.dsn)
     except Exception as exc:
         print("School configuration failed.", type(exc).__name__)
         banner()
