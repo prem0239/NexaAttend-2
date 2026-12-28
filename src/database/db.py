@@ -41,8 +41,8 @@ class Store:
     def check_schema(self):
         """Validate the private tables without creating or modifying anything."""
         with self.tx() as q:
-            q("""SELECT p.face_gate, s.invite, m.approved, l.period, a.present
-                 FROM people p, subjects s, members m, lectures l, marks a
+            q("""SELECT p.face_gate, s.invite, m.approved, l.period, a.present, c.pass_hash, r.token_hash
+                 FROM people p, subjects s, members m, lectures l, marks a, student_credentials c, pass_recovery_requests r
                  WHERE false""")
 
     @contextmanager
@@ -66,7 +66,8 @@ class Store:
 
     def person(self, uid):
         return self.get(
-            "SELECT id,name,email,role,face_gate FROM people WHERE id=?", uid
+            """SELECT id,name,email,role,face_gate,c.pass_hash FROM people p LEFT JOIN student_credentials c ON c.student=p.id WHERE p.id=?""",
+            uid,
         )
 
     def register(self, uid, email, name, role):

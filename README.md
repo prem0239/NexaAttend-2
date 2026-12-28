@@ -14,7 +14,13 @@ Students need a class code only for enrollment. They can sign in again with thei
 4. **Attendance** — Select the subject, date and period. Review and confirm each mark, then save. Teachers can download a CSV in **Records**. Students can check **History** after approval.
 5. **Next subject** — Students with a pass should sign in and use **Join a class** with the next code. Use one roll number across subjects.
 
-**Lost or exposed pass** — Notify each class teacher. After an identity check, remove the affected membership or decline its pending request. A removed membership stops that pass from viewing the class's marks. The student can request a new pass through **New student**. Old marks stay attached to the old reference in the teacher's records and do not automatically transfer. A pass is reusable and anyone who has it can open that student account. Removing a student from one class does not revoke access to other classes.
+## Lost or exposed student pass
+
+1. In **Student sign in → Forgot student pass?**, enter the code of an approved class and your roll number. Select **Request new pass**. Keep that tab open.
+2. Show the reference in person. The teacher opens **Classes**, selects the subject and clicks **Refresh requests** under **Student pass recovery**. Verify the student against the register and match the exact reference before selecting **Approve reset**. Reject unfamiliar requests.
+3. In the original tab, select **Check approval** within 15 minutes of requesting. Save the replacement pass privately and continue. If the tab was lost, request again. Only three pending requests per student are allowed at once. For students with only a pending enrollment, ask the teacher to decline that enrollment before joining again.
+
+Approval invalidates the previous pass across all classes. Open sessions are checked on the next interaction. The student ID, optional face check, memberships and marks stay unchanged. Only digests of the replacement pass and claim token are stored in PostgreSQL.
 
 ## Teacher password reset
 

@@ -1,3 +1,4 @@
+from src.screens.pass_recovery import student_request
 import time
 
 import streamlit as st
@@ -108,14 +109,21 @@ def home_screen(cfg, db):
             del st.session_state.pending
             st.rerun()
         return
+    if "pass_request" in st.session_state:
+        return student_request(db)
     if "new_pass" in st.session_state:
-        st.success("Your request is with your teacher. Save your student pass now.")
+        st.success(
+            "Pass replaced. Save your new pass now. Your attendance is unchanged."
+            if st.session_state.get("replaced_pass")
+            else "Your request is with your teacher. Save your student pass now."
+        )
         st.caption(
             "Copy this pass to your password manager. You’ll need it each time you sign in. "
             "It is shown only once. Keep it private, even from your teacher."
         )
         st.code(st.session_state.new_pass, language=None)
         if st.button("I saved my pass · Continue", type="primary", width="stretch"):
+            st.session_state.pop("replaced_pass", None)
             code = st.session_state.pop("new_pass")
             finish_login(*student_pass.sign_in(cfg, db, code))
         return
@@ -157,6 +165,9 @@ def home_screen(cfg, db):
                 help="Paste the pass you saved when you joined your first class.",
             )
             submit = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if st.button("Forgot student pass?"):
+            st.session_state.pass_request = None
+            st.rerun()
         if submit:
             try:
                 result = student_pass.sign_in(cfg, db, code)
@@ -166,9 +177,7 @@ def home_screen(cfg, db):
                 )
                 return
             finish_login(*result)
-        st.caption(
-            "First visit? Select New student. Lost your pass? Contact your teacher."
-        )
+        st.caption("First visit? Select New student.")
     else:
         email_login(cfg, db)
 

@@ -1,3 +1,4 @@
+from src.screens.pass_recovery import teacher_requests
 from datetime import datetime, timezone, timedelta
 import io
 from uuid import uuid4
@@ -83,12 +84,7 @@ def manage(cfg, db, uid, subject):
                 if cfg.demo:
                     st.caption("The demo code is only valid in this browser session.")
     if not cfg.demo:
-        with st.expander("A student lost their pass"):
-            st.write(
-                "Verify their identity in person. Decline the pending request or remove the old entry. "
-                "Ask them to join again and check their new reference before approval. "
-                "Older marks stay in Records under the previous reference. They do not transfer automatically."
-            )
+        teacher_requests(db, uid, sid)
     pending = db.roster(uid, sid, 0)
     if pending:
         st.subheader("Pending approval")

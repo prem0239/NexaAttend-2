@@ -244,3 +244,38 @@ class School(TestCase):
             updated.lock_invite.assert_called_once()
             self.assertEqual(len(self.store.roster("teacher", sid, 0)), 1)
             self.assertIn("new_pass", a.session_state)
+
+    def test_student_reset_ui(self):
+        from src.database import student_pass
+
+        cfg = Settings(demo=False)
+        db = self.store
+        db.register("teacher", self.owner, "Teacher", "teacher")
+        sid = db.create_subject("teacher", "Test", "CS", "A")
+        invite = db.subjects("teacher")[0]["invite"]
+        old = student_pass.enroll(cfg, db, invite, "Example", "7")
+        uid = student_pass.sign_in(cfg, db, old)[0]["id"]
+        db.membership("teacher", sid, uid, "approve")
+        student = self.app
+        self.submit("Forgot student pass?")
+        student.text_input[0].set_value(invite)
+        student.text_input[1].set_value("7")
+        self.submit("Request new pass")
+        self.submit("Check approval")
+        self.assertEqual(len(student.code[0].value), 10)
+        self.app = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=15
+        ).run()
+        self.login(self.owner)
+        self.app.radio[0].set_value("Classes").run()
+        self.submit("Refresh requests")
+        self.assertTrue(
+            next(b for b in self.app.button if b.label == "Approve reset").disabled
+        )
+        self.app.checkbox[0].check().run()
+        self.submit("Approve reset")
+        self.app = student
+        self.submit("Check approval")
+        self.assertNotEqual(student.code[0].value, old)
+        self.submit("I saved my pass · Continue")
+        self.assertEqual(student.session_state.session["uid"], uid)

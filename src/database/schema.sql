@@ -56,11 +56,32 @@ CREATE TABLE IF NOT EXISTS marks (
 CREATE INDEX IF NOT EXISTS student_history ON marks(student,day);
 CREATE INDEX IF NOT EXISTS class_owner ON subjects(teacher);
 CREATE INDEX IF NOT EXISTS student_subjects ON members(student,approved);
+-- BEGIN RECOVERY
+CREATE TABLE IF NOT EXISTS student_credentials (
+  student TEXT PRIMARY KEY REFERENCES people(id),
+  pass_hash TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS pass_recovery_requests (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  student TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  proposed_hash TEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL CHECK(expires_at > created_at),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','claimed')),
+  FOREIGN KEY(subject,student) REFERENCES members(subject,student) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS recovery_student ON pass_recovery_requests(student,expires_at);
+CREATE INDEX IF NOT EXISTS recovery_subject ON pass_recovery_requests(subject,status,expires_at);
+-- END RECOVERY
 -- END SHARED TABLES
 
   REVOKE ALL ON ALL TABLES IN SCHEMA nexa_v2 FROM PUBLIC;
   GRANT USAGE ON SCHEMA nexa_v2 TO nexa_app;
   GRANT SELECT, INSERT ON people, subjects, members, lectures, marks TO nexa_app;
+  GRANT SELECT, INSERT, UPDATE(pass_hash) ON student_credentials TO nexa_app;
+  GRANT SELECT, INSERT, UPDATE(status), DELETE ON pass_recovery_requests TO nexa_app;
   GRANT UPDATE (face, voice, face_gate) ON people TO nexa_app;
   GRANT UPDATE (approved), DELETE ON members TO nexa_app;
   -- PostgreSQL requires an UPDATE privilege on one column for SELECT FOR UPDATE.

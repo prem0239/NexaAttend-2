@@ -20,6 +20,7 @@ class StudentSession:
 
     uid: str
     expires: int
+    credential: str
 
 
 def _principal(code):
@@ -73,9 +74,16 @@ def enroll(cfg, db, invite, name, roll):
 def sign_in(cfg, db, code):
     if cfg.demo:
         raise PermissionError()
-    person = db.person(_principal(code))
+    credential = _principal(code)
+    person = db.get(
+        """SELECT p.id,p.name,p.email,p.role,p.face_gate,c.pass_hash
+        FROM people p LEFT JOIN student_credentials c ON c.student=p.id
+        WHERE (p.id=? AND c.student IS NULL) OR c.pass_hash=?""",
+        credential,
+        credential,
+    )
     if not person or not is_pass_student(person):
         raise PermissionError()
     # Streamlit stores the session server-side. Never persist the original code.
     expires = int(time.time()) + 2700
-    return person, StudentSession(person["id"], expires), expires
+    return person, StudentSession(person["id"], expires, credential), expires

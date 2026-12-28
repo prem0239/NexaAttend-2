@@ -87,6 +87,25 @@ def run(uri):
     assert len(db.roster("T", sid)) == 3
     marks[person["id"]] = True
     assert db.save("T", sid, "2026-12-02", 1, marks) == "saved"
+    from src.database import pass_recovery as recovery
+
+    tickets = [recovery.request(db, invite, "CS-07") for _ in range(2)]
+    assert len(recovery.pending(db, "T", sid)) == 2
+
+    def approve(ticket):
+        waiting.wait(timeout=8)
+        try:
+            recovery.decide(db, "T", sid, ticket.reference, True)
+            return ticket
+        except Conflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        winners = list(filter(None, threads.map(approve, tickets)))
+    assert len(winners) == 1
+    replacement = recovery.claim(db, winners[0])
+    assert student_pass.sign_in(cfg, db, replacement)[0]["id"] == person["id"]
+    print("PASS · Concurrent recovery approves exactly one replacement")
     assert len(db.history(person["id"])) == 1
     db.membership("T", sid, person["id"], "remove")
     assert not db.history(person["id"])

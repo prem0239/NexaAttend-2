@@ -100,6 +100,8 @@ def check_session(cfg, db, session):
         if (
             not isinstance(access, StudentSession)
             or access.uid != person["id"]
+            or getattr(access, "credential", None)
+            != (person["pass_hash"] or person["id"])
             or access.expires <= time.time()
         ):
             return None

@@ -78,3 +78,70 @@ class StudentPass(TestCase):
         self.db.membership("t", self.sid, uid, "approve")
         self.assertEqual(len(self.db.history(uid)), 1)
         self.assertEqual(len(self.db.records("t", self.sid)), 1)
+
+    def test_replacement(self):
+        from src.database import pass_recovery as r
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        db = self.db
+        old = self.create()
+        person, access, until = student_pass.sign_in(self.cfg, db, old)
+        uid = person["id"]
+        session = dict(uid=uid, access=access, role="student", until=until)
+
+        def request():
+            return r.request(db, self.invite, "cs-2")
+
+        request()
+        self.assertFalse(r.pending(db, "t", self.sid))
+        db.membership("t", self.sid, uid, "approve")
+        db.save("t", self.sid, "2026-12-01", 1, {uid: True})
+        before = db.history(uid)
+        a, b = request(), request()
+        self.assertIsNone(r.claim(db, a))
+        self.assertFalse(r.pending(db, "wrong", self.sid))
+        with self.assertRaises(PermissionError):
+            r.decide(db, "wrong", self.sid, a.reference, True)
+        r.decide(db, "t", self.sid, b.reference, False)
+        with self.assertRaises(Conflict):
+            r.claim(db, b)
+        self.assertTrue(check_session(self.cfg, db, session))
+        sibling = request()
+        r.decide(db, "t", self.sid, a.reference, True)
+        self.assertIsNone(check_session(self.cfg, db, session))
+        with self.assertRaises(Conflict):
+            r.decide(db, "t", self.sid, sibling.reference, True)
+        with self.assertRaises(PermissionError):
+            student_pass.sign_in(self.cfg, db, old)
+        self.assertIsNone(r.claim(db, replace(a, token="wrong")))
+        self.assertIsNone(r.claim(db, replace(a, code=b.code)))
+        new = r.claim(db, a)
+        with self.assertRaises(Conflict):
+            r.claim(db, a)
+        self.assertEqual(student_pass.sign_in(self.cfg, db, new)[0]["id"], uid)
+        self.assertEqual(before, db.history(uid))
+        for secret in (new, a.token):
+            self.assertNotIn(
+                secret, str(db.list("SELECT * FROM pass_recovery_requests"))
+            )
+        c = request()
+        with patch("src.database.pass_recovery.time.time", return_value=c.expires):
+            with self.assertRaises(Conflict):
+                r.decide(db, "t", self.sid, c.reference, True)
+        db.membership("t", self.sid, uid, "remove")
+        self.assertEqual(db.list("SELECT * FROM pass_recovery_requests"), [])
+
+    def test_request_limits_and_cancel(self):
+        from src.database import pass_recovery as r
+
+        db = self.db
+        uid = student_pass.sign_in(self.cfg, db, self.create())[0]["id"]
+        db.membership("t", self.sid, uid, "approve")
+        tickets = [r.request(db, self.invite, "cs-2") for _ in range(4)]
+        self.assertEqual(len(r.pending(db, "t", self.sid)), 3)
+        r.cancel(db, tickets[0])
+        self.assertEqual(len(r.pending(db, "t", self.sid)), 2)
+        for t in (tickets[0], tickets[-1]):
+            with self.assertRaises(Conflict):
+                r.decide(db, "t", self.sid, t.reference, True)
