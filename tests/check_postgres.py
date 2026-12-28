@@ -13,16 +13,29 @@ from src.database.provision import SETUP
 
 
 def run(uri):
-    from psycopg import connect, sql
+    import tomllib
+    from psycopg import connect
     from psycopg.conninfo import make_conninfo
     from psycopg.errors import InsufficientPrivilege
 
     with connect(uri, autocommit=True) as admin:
-        admin.execute(SETUP)
-        password = secrets.token_hex(30)
-        admin.execute(
-            sql.SQL("ALTER ROLE nexa_app PASSWORD {}").format(sql.Literal(password))
-        )
+        # Model a hosted project owner with CREATEROLE but no SUPERUSER.
+        admin.execute("CREATE ROLE setup_owner CREATEROLE")
+        admin.execute("GRANT CREATE ON DATABASE postgres TO setup_owner")
+        admin.execute("SET ROLE setup_owner")
+        result = admin.execute(SETUP)
+        assert result.nextset()
+        secret_line = result.fetchone()[0]
+        password = tomllib.loads(secret_line)["NEXA_DATABASE_PASSWORD"]
+        assert len(password) == 64
+        from psycopg.errors import DuplicateObject
+
+        try:
+            admin.execute(SETUP)
+        except DuplicateObject:
+            pass
+        else:
+            raise AssertionError("Reprovisioning an existing app must fail")
     role_dsn = make_conninfo(uri, user="nexa_app", password=password)
     db = Store(role_dsn, local_test=True)
     db.check_schema()

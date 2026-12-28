@@ -1,3 +1,19 @@
+-- NexaAttend 2. Run the complete file once, only in a NEW empty Supabase project.
+-- The final result is a private Streamlit Secrets line. Never share it in chat or Git.
+-- This admin-only setup is atomic. Existing schema or role names stop the transaction.
+-- No administrator credentials are needed by the app.
+CREATE OR REPLACE FUNCTION pg_temp.setup_nexa_attend()
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = nexa_v2, pg_temp
+AS $setup$
+DECLARE
+  app_password text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+BEGIN
+  EXECUTE format('CREATE ROLE nexa_app LOGIN NOINHERIT PASSWORD %L', app_password);
+  CREATE SCHEMA nexa_v2;
+  REVOKE ALL ON SCHEMA nexa_v2 FROM PUBLIC;
+
+-- BEGIN SHARED TABLES
 CREATE TABLE IF NOT EXISTS people (
   id TEXT PRIMARY KEY,
   role TEXT NOT NULL CHECK(role IN ('student','teacher')),
@@ -40,3 +56,17 @@ CREATE TABLE IF NOT EXISTS marks (
 CREATE INDEX IF NOT EXISTS student_history ON marks(student,day);
 CREATE INDEX IF NOT EXISTS class_owner ON subjects(teacher);
 CREATE INDEX IF NOT EXISTS student_subjects ON members(student,approved);
+-- END SHARED TABLES
+
+  REVOKE ALL ON ALL TABLES IN SCHEMA nexa_v2 FROM PUBLIC;
+  GRANT USAGE ON SCHEMA nexa_v2 TO nexa_app;
+  GRANT SELECT, INSERT ON people, subjects, members, lectures, marks TO nexa_app;
+  GRANT UPDATE (face, voice, face_gate) ON people TO nexa_app;
+  GRANT UPDATE (approved), DELETE ON members TO nexa_app;
+  -- PostgreSQL requires an UPDATE privilege on one column for SELECT FOR UPDATE.
+  GRANT UPDATE (name) ON subjects TO nexa_app;
+  RETURN 'NEXA_DATABASE_PASSWORD = "' || app_password || '"';
+END;
+$setup$;
+
+SELECT pg_temp.setup_nexa_attend() AS "Copy this line only into Streamlit Secrets";

@@ -5,10 +5,9 @@ import json
 import secrets
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
-SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+from .provision import SCHEMA
 
 
 class Conflict(ValueError):

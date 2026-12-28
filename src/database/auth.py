@@ -44,9 +44,12 @@ def demo_store():
 
 
 def client(cfg):
-    from supabase import create_client
+    from supabase import ClientOptions, create_client
 
-    return create_client(cfg.url, cfg.public_key)
+    # Each request authenticates independently. Do not retain a refresh timer
+    # or a persisted SDK session after a user leaves the Streamlit workspace.
+    options = ClientOptions(auto_refresh_token=False, persist_session=False)
+    return create_client(cfg.url, cfg.public_key, options=options)
 
 
 def authenticate(cfg, db, email, password):
@@ -85,7 +88,8 @@ def check_session(cfg, db, session):
     ):
         return None
     if time.time() - session.get("checked", 0) > 90:
-        u = client(cfg).auth.get_user(session["access"]).user
+        response = client(cfg).auth.get_user(session["access"])
+        u = response.user if response else None
         if (
             not u
             or str(u.id) != person["id"]

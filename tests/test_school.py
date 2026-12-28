@@ -41,12 +41,16 @@ class School(TestCase):
         ).run()
         self.assertFalse(self.app.error or self.app.exception)
 
-    def submit(self, label):
+    def submit(self, label, locked=False):
         a = self.app
         next(b for b in a.button if b.label == label).click().run()
-        self.assertFalse(a.exception or a.error, [e.value for e in a.error])
+        self.assertFalse(a.exception)
+        if locked:
+            self.assertIn("Face checks are unavailable", a.error[0].value)
+        else:
+            self.assertFalse(a.error, [e.value for e in a.error])
 
-    def login(self, email):
+    def login(self, email, locked=False):
         user = SimpleNamespace(
             id=email.split("@")[0],
             email=email,
@@ -59,7 +63,7 @@ class School(TestCase):
         )
         self.app.text_input[0].set_value(email)
         self.app.text_input[1].set_value("mock credential")
-        self.submit("Sign in")
+        self.submit("Sign in", locked=locked)
 
     def test_registration(self):
         a = self.app
@@ -73,6 +77,18 @@ class School(TestCase):
             self.signup.call_args.args[0]["options"]["email_redirect_to"], self.url
         )
         self.assertFalse(self.store.list("SELECT * FROM people"))
+        self.assertNotIn("session", a.session_state)
+
+    def test_face_gate_blocks_workspace_until_verified(self):
+        a = self.app
+        self.store.register("student", self.student, "Student", "student")
+        self.store.update_templates("student", face=[0.5] * 128, gate=True)
+        self.login(self.student, locked=True)
+        self.assertNotIn("session", a.session_state)
+        self.assertIn("pending", a.session_state)
+        self.assertFalse(a.dataframe)
+        self.submit("Cancel")
+        self.assertNotIn("pending", a.session_state)
         self.assertNotIn("session", a.session_state)
 
     def test_two_accounts(self):
