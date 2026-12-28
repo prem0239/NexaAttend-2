@@ -34,21 +34,28 @@ Use repository `prem0239/NexaAttend-2`, branch `main`, entry point `app.py` and 
 
 ## School mode
 
-Use a separate, access-restricted deployment and a fresh staging database before real use. Configure Supabase Auth with email confirmation enabled. Check the redirect URL and authorized teacher emails. Use a dedicated server-side PostgreSQL login with TLS and ownership of a new schema named `nexa_v2` in a separate staging project. The first connection needs permission to create the schema and tables. The app never imports previous students or marks. Do not expose this private schema over the public Data API.
+Start with a new staging project and fictional accounts. Keep the previous app and its database separate. No students or records are imported. Restrict access before using real student data.
 
-Set the following names in **Streamlit Secrets** or a local, ignored `.streamlit/secrets.toml`. Replace example values privately. Never send the database password in chat.
+1. Create a new Supabase project. Keep email confirmation enabled. Set the Auth **Site URL** to the deployed app URL and add it to the redirect allowlist. The [default mail service](https://supabase.com/docs/guides/auth/auth-smtp) only sends verification mail to project team members. Configure custom SMTP before opening registration to students. Do not give students dashboard access.
+2. From the repository root, run `python -m src.database.provision`. Review its SQL output and run it once in the new project's SQL editor as the administrator. It creates the private `nexa_v2` schema, five tables and the `nexa_app` login. It stops if the role or schema exists. Keep this schema out of the public Data API.
+3. Give `nexa_app` a unique random password using the database role settings or a trusted administrator's `psql` session with `\password nexa_app`. The app can insert attendance but has no permission to update or delete recorded marks. It checks the tables on startup. It cannot create them.
+4. In **Connect → Session pooler** copy the project-specific host, port and project reference. Replace the default username with `nexa_app.PROJECT-REF`. Use the project's publishable key for authentication. Keep the database password separate from the connection URL so special characters need no URL encoding.
+5. Enter the settings below in **Streamlit Secrets** or a local ignored `.streamlit/secrets.toml`. Replace the examples privately. The administrator password and service role key are never needed by the app.
 
 ```toml
 NEXA_MODE = "school"
-SUPABASE_URL = "https://YOUR-PROJECT.supabase.co"
-SUPABASE_PUBLISHABLE_KEY = "YOUR-PUBLISHABLE-KEY"
-NEXA_DATABASE_URL = "postgresql://YOUR-USER:URL-ENCODED-PASSWORD@YOUR-POOLER:5432/postgres"
+SUPABASE_URL = "https://PROJECT-REF.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_REPLACE_ME"
+NEXA_DATABASE_URL = "postgresql://nexa_app.PROJECT-REF@YOUR-POOLER:5432/postgres"
+NEXA_DATABASE_PASSWORD = 'REPLACE_WITH_APP_ROLE_PASSWORD'
 TEACHER_EMAILS = "teacher@example.invalid"
 APP_URL = "https://YOUR-DEPLOYMENT.streamlit.app"
 ENABLE_BIOMETRICS = false
 ```
 
-- Use a publishable key for authentication. The database URL stays on the server. Use a comma-separated allowlist for teacher emails. Assign the correct role before first sign-in. Changes to a stored account’s email or role require administrator reconciliation.
+### How school mode works
+
+- Use a comma-separated allowlist for teacher emails. Assign the correct role before first sign-in. Changes to a stored account’s email or role require administrator reconciliation.
 - A student requests enrollment with a class code. A teacher checks the account against the official roster and approves it. Only approved members are included. A student can leave a class without deleting past marks.
 - One PostgreSQL transaction saves the whole roster. The key is class, local teaching date, period and student. A retry with identical marks adds nothing. Another set of marks for an existing period is rejected. Review all marks before saving. Corrections after saving require a separate authorized process.
 - A school account must sign in through Supabase Auth. Optional camera verification compares only with that signed-in profile. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.

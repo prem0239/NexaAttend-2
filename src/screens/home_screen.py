@@ -108,6 +108,9 @@ def home_screen(cfg, db):
     )
     with st.form("credentials", clear_on_submit=True):
         if view == "Create account":
+            st.caption(
+                "Use your school email and a password of at least 12 characters. Confirm your email before signing in."
+            )
             name = st.text_input("Full name", max_chars=80)
         email = st.text_input("Email", max_chars=254).strip()
         password = st.text_input("Password", type="password")
@@ -127,7 +130,14 @@ def home_screen(cfg, db):
                     {
                         "email": email,
                         "password": password,
-                        "options": {"data": {"display_name": name.strip()}},
+                        "options": {
+                            "data": {"display_name": name.strip()},
+                            **(
+                                {"email_redirect_to": cfg.public_url}
+                                if cfg.public_url
+                                else {}
+                            ),
+                        },
                     }
                 )
                 st.success(

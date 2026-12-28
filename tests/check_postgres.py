@@ -9,12 +9,24 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.database.db import Store, Conflict
+from src.database.provision import SETUP
 
 
 def run(uri):
-    db = Store(uri, local_test=True)
-    db.init_schema()
-    db.init_schema()
+    from psycopg import connect, sql
+    from psycopg.conninfo import make_conninfo
+    from psycopg.errors import InsufficientPrivilege
+
+    with connect(uri, autocommit=True) as admin:
+        admin.execute(SETUP)
+        password = secrets.token_hex(30)
+        admin.execute(
+            sql.SQL("ALTER ROLE nexa_app PASSWORD {}").format(sql.Literal(password))
+        )
+    role_dsn = make_conninfo(uri, user="nexa_app", password=password)
+    db = Store(role_dsn, local_test=True)
+    db.check_schema()
+    db.check_schema()
     db.register("T", "teacher@example.invalid", "Teacher", "teacher")
     sid = db.create_subject("T", "Python", "CS", "A")
     invite = db.subjects("T")[0]["invite"]
@@ -39,6 +51,24 @@ def run(uri):
     assert len(db.records("T", sid)) == 2
     assert db.save("T", sid, "2026-12-01", 2, marks) == "saved"
     assert len(db.history("A")) == 2
+    db.update_templates("A", face=[0.2], gate=True)
+    db.update_templates("A", remove=True)
+    db.membership("A", sid, "A", "leave")
+    for statement in (
+        "UPDATE marks SET present=0 WHERE false",
+        "DELETE FROM lectures WHERE false",
+        "UPDATE people SET role='teacher' WHERE false",
+        "CREATE TABLE nexa_v2.unexpected(id int)",
+    ):
+        try:
+            with db.tx() as q:
+                q(statement)
+        except InsufficientPrivilege:
+            continue
+        raise AssertionError("App role has extra permissions")
+    print(
+        "PASS · Restricted login cannot overwrite marks, change roles or create tables"
+    )
     print(
         "PASS · PostgreSQL concurrent save, conflicting retry, second period and history"
     )

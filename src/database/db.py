@@ -37,16 +37,12 @@ class Store:
             prepare_threshold=None,
         )
 
-    def init_schema(self):
-        if self.dsn:
-            with self.connect() as conn:
-                conn.execute("CREATE SCHEMA IF NOT EXISTS nexa_v2")
-                conn.execute("REVOKE ALL ON SCHEMA nexa_v2 FROM PUBLIC")
-                conn.execute("SET LOCAL search_path TO nexa_v2")
-                for sql in SCHEMA.split(";"):
-                    if sql.strip():
-                        conn.execute(sql)
-                conn.execute("REVOKE ALL ON ALL TABLES IN SCHEMA nexa_v2 FROM PUBLIC")
+    def check_schema(self):
+        """Validate the private tables without creating or modifying anything."""
+        with self.tx() as q:
+            q("""SELECT p.face_gate, s.invite, m.approved, l.period, a.present
+                 FROM people p, subjects s, members m, lectures l, marks a
+                 WHERE false""")
 
     @contextmanager
     def tx(self):

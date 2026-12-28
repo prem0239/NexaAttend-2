@@ -13,7 +13,7 @@ from src.ui.base_layout import theme, banner, logout
 @st.cache_resource(show_spinner=False)
 def school_store(dsn):
     db = Store(dsn)
-    db.init_schema()
+    db.check_schema()
     return db
 
 
@@ -32,7 +32,8 @@ def main():
             db = st.session_state.demo_db
         else:
             db = school_store(cfg.dsn)
-    except Exception:
+    except Exception as exc:
+        print("School configuration failed.", type(exc).__name__)
         banner()
         st.error(
             "School mode could not start. Check the authentication and database settings, then reload."

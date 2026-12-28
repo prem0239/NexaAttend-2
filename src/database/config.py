@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import os
+from urllib.parse import urlsplit
 import streamlit as st
 
 
@@ -36,8 +37,12 @@ def read_config():
         "TEACHER_EMAILS",
     )
     values = [get(k) for k in keys]
-    mode = get("NEXA_MODE", "school" if any(values) else "demo")
-    if mode == "demo" and not any(values):
+    password = os.environ.get(
+        "NEXA_DATABASE_PASSWORD", config.get("NEXA_DATABASE_PASSWORD")
+    )
+    configured = any(values) or password is not None
+    mode = get("NEXA_MODE", "school" if configured else "demo")
+    if mode == "demo" and not configured:
         return Settings()
     if (
         mode != "school"
@@ -47,8 +52,26 @@ def read_config():
     ):
         raise ValueError("Incomplete school configuration")
     teachers = tuple(x.strip().lower() for x in values[3].split(",") if x.strip())
-    if not teachers or values[1].startswith("sb_secret_"):
+    if not teachers or not values[1].startswith("sb_publishable_"):
         raise ValueError("Invalid school configuration")
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    db = conninfo_to_dict(values[2])
+    user = db.get("user", "")
+    if user.partition(".")[0] != "nexa_app" or not db.get("host"):
+        raise ValueError("Use the restricted database role")
+    auth_host = urlsplit(values[0]).hostname or ""
+    if db["host"].endswith(".pooler.supabase.com") and auth_host.endswith(
+        ".supabase.co"
+    ):
+        if user != "nexa_app." + auth_host.split(".")[0]:
+            raise ValueError("Authentication and database projects do not match")
+    if password is not None:
+        if not isinstance(password, str) or not password or "password" in db:
+            raise ValueError("Configure a single database password")
+        values[2] = make_conninfo(values[2], password=password)
+    elif not db.get("password"):
+        raise ValueError("Missing database password")
     params = [
         float(get(k, d))
         for k, d in (
