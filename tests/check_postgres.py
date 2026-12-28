@@ -10,6 +10,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.database.db import Store, Conflict
 from src.database.provision import SETUP
+from src.database import student_pass
+from src.database.config import Settings
 
 
 def run(uri):
@@ -64,6 +66,31 @@ def run(uri):
     assert len(db.records("T", sid)) == 2
     assert db.save("T", sid, "2026-12-01", 2, marks) == "saved"
     assert len(db.history("A")) == 2
+    cfg = Settings(demo=False)
+    waiting = Barrier(2)
+
+    def request(roll):
+        waiting.wait(timeout=8)
+        try:
+            return student_pass.enroll(cfg, db, invite, "Example", roll)
+        except Conflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        passes = list(filter(None, threads.map(request, ["cs-07", "CS-07"])))
+    assert len(passes) == 1
+    person, _, _ = student_pass.sign_in(cfg, db, passes[0])
+    assert len(db.roster("T", sid, 0)) == 1
+    assert len(db.roster("T", sid)) == 2
+    assert db.join(person["id"], invite) == 0
+    db.membership("T", sid, person["id"], "approve")
+    assert len(db.roster("T", sid)) == 3
+    marks[person["id"]] = True
+    assert db.save("T", sid, "2026-12-02", 1, marks) == "saved"
+    assert len(db.history(person["id"])) == 1
+    db.membership("T", sid, person["id"], "remove")
+    assert not db.history(person["id"])
+    print("PASS · Concurrent student requests, private sign-in, approval and removal")
     db.update_templates("A", face=[0.2], gate=True)
     db.update_templates("A", remove=True)
     db.membership("A", sid, "A", "leave")

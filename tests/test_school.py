@@ -51,6 +51,7 @@ class School(TestCase):
             self.assertFalse(a.error, [e.value for e in a.error])
 
     def login(self, email, locked=False):
+        self.app.radio[0].set_value("Teacher sign in").run()
         user = SimpleNamespace(
             id=email.split("@")[0],
             email=email,
@@ -67,10 +68,9 @@ class School(TestCase):
 
     def test_registration(self):
         a = self.app
-        a.radio[0].set_value("Create account").run()
-        for box, value in zip(
-            a.text_input, ["Example", self.student, "mock credential"]
-        ):
+        a.radio[0].set_value("Teacher sign in").run()
+        a.checkbox[0].check().run()
+        for box, value in zip(a.text_input, ["Example", self.owner, "mock credential"]):
             box.set_value(value)
         self.submit("Create account")
         self.assertEqual(
@@ -79,7 +79,7 @@ class School(TestCase):
         self.assertFalse(self.store.list("SELECT * FROM people"))
         self.assertNotIn("session", a.session_state)
 
-        self.assertEqual(a.radio[0].value, "Sign in")
+        self.assertFalse(a.checkbox[0].value)
         self.assertIn("confirmation link", a.success[0].value)
         self.assertEqual([field.value for field in a.text_input], ["", ""])
 
@@ -87,20 +87,21 @@ class School(TestCase):
         from supabase_auth.errors import AuthApiError
 
         a = self.app
-        a.radio[0].set_value("Create account").run()
+        a.radio[0].set_value("Teacher sign in").run()
+        a.checkbox[0].check().run()
         for error, expected in (
             ("email_address_not_authorized", "check email delivery"),
             ("over_email_send_rate_limit", "try again later"),
         ):
             self.signup.side_effect = AuthApiError("private error details", 400, error)
             for field, value in zip(
-                a.text_input, ["Example", self.student, "mock credential"]
+                a.text_input, ["Example", self.owner, "mock credential"]
             ):
                 field.set_value(value)
             a.button[0].click().run()
             self.assertFalse(a.exception or a.success)
             self.assertNotIn("session", a.session_state)
-            self.assertEqual(a.radio[0].value, "Create account")
+            self.assertTrue(a.checkbox[0].value)
             notice = (list(a.error) + list(a.warning))[0].value
             self.assertIn(expected, notice)
             self.assertNotIn("private error details", notice)
@@ -150,3 +151,74 @@ class School(TestCase):
         self.login(self.student)
         a.radio[0].set_value("History").run()
         self.assertEqual(a.dataframe[0].value["Status"].tolist(), ["Present"])
+
+    def test_no_mail_student_flow(self):
+        a = self.app
+        self.login(self.owner)
+        for box, value in zip(a.text_input, ["Python", "PY", "A"]):
+            box.set_value(value)
+        self.submit("Create subject")
+        s = self.store.subjects("teacher")[0]
+        self.submit("Sign out")
+        self.auth.reset_mock()
+        a.query_params["join_code"] = s["invite"]
+        a.run()
+        self.assertEqual(a.radio[0].value, "New student")
+        self.assertEqual(a.text_input[0].value, s["invite"])
+        a.text_input[1].set_value("Student One")
+        a.text_input[2].set_value("cs-18")
+        self.submit("Join class")
+        code = a.code[0].value
+        self.assertNotIn("session", a.session_state)
+        self.submit("I saved my pass · Continue")
+        self.assertFalse(a.code)
+        self.assertNotIn("new_pass", a.session_state)
+        self.assertNotIn(code, str(a.session_state["session"]))
+        self.assertIn("CS-18", a.text[0].value)
+        self.assertEqual(self.store.roster("teacher", s["id"]), [])
+        self.assertTrue(any("approval" in i.value for i in a.info))
+        self.submit("Sign out")
+        self.auth.sign_in_with_password.assert_not_called()
+        self.signup.assert_not_called()
+
+        self.login(self.owner)
+        a.radio[0].set_value("Classes").run()
+        self.assertTrue(any("CS-18" in x.value for x in a.caption))
+        self.submit("Approve")
+        a.radio[0].set_value("Attendance").run()
+        self.submit("Review attendance")
+        self.assertNotIn(code, str(a.dataframe[0].value))
+        a.session_state[a.dataframe[0].key] = {
+            "edited_rows": {"0": {"Status": "Present"}},
+            "added_rows": [],
+            "deleted_rows": [],
+        }
+        a.run()
+        a.checkbox[0].check().run()
+        self.submit("Save attendance")
+        self.assertEqual(len(self.store.records("teacher", s["id"])), 1)
+        self.submit("Sign out")
+        self.auth.reset_mock()
+        a.text_input[0].set_value(s["invite"])
+        self.submit("Sign in")
+        self.assertTrue(a.warning)
+        self.assertNotIn("session", a.session_state)
+        a.text_input[0].set_value(code)
+        self.submit("Sign in")
+        a.radio[0].set_value("History").run()
+        self.assertEqual(a.dataframe[0].value["Status"].tolist(), ["Present"])
+        self.auth.sign_in_with_password.assert_not_called()
+        self.signup.assert_not_called()
+
+    def test_cannot_register_student_as_teacher(self):
+        a = self.app
+        a.radio[0].set_value("Teacher sign in").run()
+        a.checkbox[0].check().run()
+        for field, value in zip(
+            a.text_input, ["Name", self.student, "mock credential"]
+        ):
+            field.set_value(value)
+        self.submit("Create account")
+        self.assertTrue(a.warning)
+        self.signup.assert_not_called()
+        self.assertNotIn("session", a.session_state)

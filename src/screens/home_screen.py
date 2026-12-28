@@ -1,6 +1,8 @@
 import time
 import streamlit as st
 from src.database.auth import authenticate, client, confirm_face
+from src.database.db import Conflict
+from src.database import student_pass
 from src.pipelines.face_pipeline import one_face
 from src.ui.base_layout import hero
 
@@ -69,7 +71,7 @@ def home_screen(cfg, db):
     hero(
         "Campus portal",
         "Welcome to NexaAttend",
-        "Your verified account determines which workspace opens.",
+        "Join a class, check your attendance or open the teacher register.",
     )
     pending = st.session_state.get("pending")
     if pending:
@@ -100,24 +102,93 @@ def home_screen(cfg, db):
             del st.session_state.pending
             st.rerun()
         return
-    if st.session_state.pop("registration_submitted", False):
-        st.session_state.account_view = "Sign in"
-        st.success(
-            "Check your inbox and spam folder. Open the confirmation link, then sign in here. "
-            "If you already confirmed your email, you can sign in now."
+    if "new_pass" in st.session_state:
+        st.success("Your request is with your teacher. Save your student pass now.")
+        st.caption(
+            "Copy this pass to your password manager. You’ll need it each time you sign in. "
+            "It is shown only once. Keep it private, even from your teacher."
         )
+        st.code(st.session_state.new_pass, language=None)
+        if st.button("I saved my pass · Continue", type="primary", width="stretch"):
+            code = st.session_state.pop("new_pass")
+            finish_login(*student_pass.sign_in(cfg, db, code))
+        return
+    invite = st.query_params.get("join_code", "")[:32]
     view = st.radio(
         "Account",
-        ["Sign in", "Create account"],
-        key="account_view",
+        ["Student sign in", "New student", "Teacher sign in"],
+        index=1 if invite else 0,
+        key="portal_join" if invite else "portal",
         horizontal=True,
         label_visibility="collapsed",
     )
-    with st.form(f"credentials_{view}", clear_on_submit=True):
-        if view == "Create account":
-            st.caption(
-                "Use your school email and a password of at least 12 characters. Confirm your email before signing in."
+    if view == "New student":
+        with st.form("student_enrollment"):
+            st.caption("Already have a pass? Sign in and use Join a class instead.")
+            join_code = st.text_input("Class code", value=invite, max_chars=32)
+            a, b = st.columns([2, 1])
+            name = a.text_input("Full name", max_chars=80)
+            roll = b.text_input("Roll number", max_chars=24)
+            submit = st.form_submit_button(
+                "Join class", type="primary", width="stretch"
             )
+        if submit:
+            try:
+                st.session_state.new_pass = student_pass.enroll(
+                    cfg, db, join_code, name, roll
+                )
+            except Conflict as exc:
+                st.warning(str(exc))
+                return
+            st.query_params.clear()
+            st.rerun()
+    elif view == "Student sign in":
+        with st.form("student_access", clear_on_submit=True):
+            code = st.text_input(
+                "Private student pass",
+                type="password",
+                max_chars=64,
+                help="Paste the pass you saved when you joined your first class.",
+            )
+            submit = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if submit:
+            try:
+                result = student_pass.sign_in(cfg, db, code)
+            except PermissionError:
+                st.warning(
+                    "Check your private pass. Use New student if you only have a class code."
+                )
+                return
+            finish_login(*result)
+        st.caption(
+            "First visit? Select New student. Lost your pass? Contact your teacher."
+        )
+    else:
+        email_login(cfg, db)
+
+
+def finish_login(account, token, until):
+    if account["face_gate"]:
+        st.session_state.pending = dict(
+            account=account,
+            access=token,
+            until=until,
+            expires=time.time() + 180,
+            tries=0,
+        )
+        st.rerun()
+    login(account, token, until)
+
+
+def email_login(cfg, db):
+    st.caption("For teachers and existing verified email accounts.")
+    if st.session_state.pop("registration_submitted", False):
+        st.session_state.teacher_signup = False
+        st.success("Open the confirmation link in your inbox, then sign in here.")
+    signup = st.checkbox("Register an approved teacher email", key="teacher_signup")
+    view = "Create account" if signup else "Sign in"
+    with st.form(f"credentials_{view}", clear_on_submit=True):
+        if signup:
             name = st.text_input("Full name", max_chars=80)
         email = st.text_input("Email", max_chars=254).strip()
         password = st.text_input("Password", type="password")
@@ -126,7 +197,12 @@ def home_screen(cfg, db):
         if not email or not password:
             st.warning("Enter an email and password.")
             return
-        if view == "Create account":
+        if signup:
+            if email.lower() not in cfg.teachers:
+                st.warning(
+                    "Only approved teachers can register here. Students can select New student."
+                )
+                return
             if not name.strip() or len(password) < 12:
                 st.warning(
                     "Enter a name and use at least 12 characters for your password."
@@ -172,13 +248,4 @@ def home_screen(cfg, db):
                     "Sign in failed. Check your email, confirmation status and password."
                 )
                 return
-            if account["face_gate"]:
-                st.session_state.pending = dict(
-                    account=account,
-                    access=token,
-                    until=until,
-                    expires=time.time() + 180,
-                    tries=0,
-                )
-                st.rerun()
-            login(account, token, until)
+            finish_login(account, token, until)

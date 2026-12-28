@@ -1,5 +1,7 @@
 import streamlit as st
 from src.pipelines.face_pipeline import one_face
+from src.database.student_pass import is_pass_student
+from src.database.db import Conflict
 from src.pipelines.voice_pipeline import get_voice_embedding
 from src.ui.base_layout import hero, flash, subject_card
 
@@ -15,6 +17,14 @@ def student_screen(cfg, db, account):
         account["name"],
         "Your attendance across all lectures on record.",
     )
+    if is_pass_student(account):
+        st.text("Roll number · Reference     " + account["email"])
+        if any(not s["approved"] for s in subjects):
+            st.info(
+                "Show your teacher the reference above for approval. Keep your pass private."
+            )
+            if st.button("Check approval", icon=":material/refresh:"):
+                st.rerun()
     a, b, c = st.columns(3)
     a.metric("Attendance", percent)
     b.metric("Attended", present)
@@ -42,7 +52,9 @@ def student_screen(cfg, db, account):
                     st.caption("Waiting for teacher approval")
                 with st.expander("Membership · " + s["code"] + " · " + s["section"]):
                     st.caption(
-                        "Leaving keeps your previous marks. Rejoining requires approval."
+                        "Leaving hides this class’s marks until you are approved again."
+                        if is_pass_student(account)
+                        else "Leaving keeps your previous marks. Rejoining requires approval."
                     )
                     if st.button(
                         "Leave class" if s["approved"] else "Cancel request",
@@ -78,11 +90,13 @@ def student_screen(cfg, db, account):
         with st.form("enroll"):
             invite = st.text_input("Class join code", value=join[:32], max_chars=32)
             st.caption(
-                "Your teacher will check your name and email before approving your place."
+                "Your teacher will check your details before approving your place."
             )
             if st.form_submit_button("Request enrollment", type="primary"):
                 try:
                     new = db.join(uid, invite)
+                except Conflict as exc:
+                    st.warning(str(exc))
                 except ValueError:
                     st.warning("Check the code with your teacher.")
                 else:

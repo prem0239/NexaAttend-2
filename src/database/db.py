@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from .provision import SCHEMA
 
+PASS_PREFIX = "pass-v1:"
+
 
 class Conflict(ValueError):
     pass
@@ -150,22 +152,57 @@ class Store:
             uid,
         )
 
+    def lock_invite(self, q, invite):
+        subject = q(
+            "SELECT id FROM subjects WHERE invite=?"
+            + (" FOR UPDATE" if self.dsn else ""),
+            invite.strip().upper(),
+        ).fetchone()
+        if not subject:
+            raise Conflict("Check the class code with your teacher.")
+        return subject["id"]
+
+    def check_request(self, q, sid, account):
+        # Called under the class lock, including on rejoin. Two simultaneous
+        # requests for the same roll cannot create duplicate roster entries.
+        if "@" not in account:
+            roll = account.split(" · ")[0]
+            if q(
+                """SELECT 1 FROM members m JOIN people p ON p.id=m.student
+                   WHERE m.subject=? AND p.email LIKE ? AND p.id LIKE ?""",
+                sid,
+                roll + " · %",
+                PASS_PREFIX + "%",
+            ).fetchone():
+                raise Conflict(
+                    "That roll number already has a place or request in this class. "
+                    "Use your student pass or ask your teacher for help."
+                )
+        if (
+            q(
+                "SELECT count(*) AS n FROM members WHERE subject=? AND approved=0", sid
+            ).fetchone()["n"]
+            >= 200
+        ):
+            raise Conflict("Ask your teacher to review pending requests first.")
+
     def join(self, uid, invite):
         with self.tx() as q:
-            subject = q(
-                "SELECT id FROM subjects WHERE invite=?", invite.strip().upper()
+            sid = self.lock_invite(q, invite)
+            person = q(
+                "SELECT email FROM people WHERE id=? AND role='student'", uid
             ).fetchone()
-            if (
-                not subject
-                or not q(
-                    "SELECT 1 FROM people WHERE id=? AND role='student'", uid
-                ).fetchone()
-            ):
+            if not person:
                 raise ValueError("Check the join code")
+            if q(
+                "SELECT 1 FROM members WHERE subject=? AND student=?", sid, uid
+            ).fetchone():
+                return 0
+            self.check_request(q, sid, person["email"])
             return q(
                 """INSERT INTO members(subject,student) VALUES(?,?)
                       ON CONFLICT(subject,student) DO NOTHING""",
-                subject["id"],
+                sid,
                 uid,
             ).rowcount
 
@@ -298,6 +335,10 @@ class Store:
         return self.list(
             """SELECT s.id,s.name,s.code,m.day,m.period,m.present
               FROM marks m JOIN subjects s ON s.id=m.subject WHERE m.student=?
+              AND (m.student NOT LIKE ? OR EXISTS (
+                  SELECT 1 FROM members a WHERE a.student=m.student AND a.subject=m.subject AND a.approved=1
+              ))
               ORDER BY m.day DESC,m.period DESC""",
             uid,
+            PASS_PREFIX + "%",
         )

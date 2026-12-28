@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 import time, json
 from .db import Store
+from .student_pass import is_pass_student, StudentSession
 from src.pipelines.logic import verify_linked_face
 
 
@@ -86,6 +87,17 @@ def check_session(cfg, db, session):
     if session.get("demo") or (person["role"] == "teacher") != (
         person["email"] in cfg.teachers
     ):
+        return None
+    access = session.get("access")
+    if is_pass_student(person):
+        if (
+            not isinstance(access, StudentSession)
+            or access.uid != person["id"]
+            or access.expires <= time.time()
+        ):
+            return None
+        return person
+    if not isinstance(access, str) or not access:
         return None
     if time.time() - session.get("checked", 0) > 90:
         response = client(cfg).auth.get_user(session["access"])

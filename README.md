@@ -6,14 +6,15 @@ Prem Bhoi’s Streamlit attendance app for teachers and students. Built from [Ne
 
 ## First class on the hosted app
 
-The hosted portal uses Supabase Auth and persistent attendance records. The teacher and student workspaces open from the same sign-in form. Use a unique NexaAttend password with at least 12 characters.
+Students need a class code only for enrollment. They can sign in again with their private student pass. No email setup is needed for students.
 
-1. **Teacher** — Sign in with an approved teacher email and open **Classes → Create a subject**. Enter a subject name, code and section. Share the class code or QR privately.
-2. **Student** — Choose **Create account**, confirm the email, then sign in. Open **Join a class**, enter the class code and select **Request enrollment**.
-3. **Teacher** — Check the student's name and email against your roster in **Classes → Pending approval**. Choose **Approve**. Open **Attendance**, select the subject, date and period, then review and confirm each mark before saving.
-4. **Check the result** — Teachers can open **Records** to export a CSV. Students can open **History** to see their own marks.
+1. **Teacher** — Choose **Teacher sign in** with your approved email. In **Classes → Create a subject**, enter a name, code and section. Share the class code or QR privately with the class.
+2. **Student** — Choose **New student**, enter the class code, full name and roll number, then choose **Join class**. Copy the private pass into a password manager before continuing. The app shows it once. Use **Student sign in** on later visits.
+3. **Teacher** — In **Classes → Pending approval**, check the roster and match the student's on-screen roll number and reference in person. Approve the matching request. Never ask for a private pass.
+4. **Attendance** — Select the subject, date and period. Review and confirm each mark, then save. Teachers can download a CSV in **Records**. Students can check **History** after approval.
+5. **Next subject** — Students with a pass should sign in and use **Join a class** with the next code. Use one roll number across subjects.
 
-In Supabase, accounts appear under **Authentication → Users**. The first successful app sign-in creates a profile in **Table Editor → schema nexa_v2 → people**. Check **members** for enrollment, **lectures** for class periods and **marks** for attendance. No attendance tables are expected in the public schema.
+**Lost or exposed pass** — Notify each class teacher. After an identity check, remove the affected membership or decline its pending request. A removed membership stops that pass from viewing the class's marks. The student can request a new pass through **New student**. Old marks stay attached to the old reference in the teacher's records and do not automatically transfer. A pass is reusable and anyone who has it can open that student account. Removing a student from one class does not revoke access to other classes.
 
 ## Try the local demo
 
@@ -47,7 +48,7 @@ Use repository `prem0239/NexaAttend-2`, branch `main`, entry point `app.py` and 
 
 Start with a new staging project and fictional accounts. Keep the previous app and its database separate. No students or records are imported. Restrict access before using real student data.
 
-1. Create a new Supabase project. Keep email confirmation enabled. Set the Auth **Site URL** to the deployed app URL and add it to the redirect allowlist. The [default mail service](https://supabase.com/docs/guides/auth/auth-smtp) only sends verification mail to project team members. Configure custom SMTP before opening registration to students. Do not give students dashboard access.
+1. Create a new Supabase project. Keep email confirmation enabled. Set the Auth **Site URL** to the deployed app URL and add it to the redirect allowlist. The [default email service](https://supabase.com/docs/guides/auth/auth-smtp) can confirm the project owner's teacher email. Additional teachers outside the project team need an email provider for registration. Students use passes and need no dashboard access.
 2. Open [schema.sql](src/database/schema.sql) and choose **Copy raw file**. In the **new project only**, open **SQL Editor → New query**, paste the entire file and run it once. The script creates the private `nexa_v2` schema, five tables and a dedicated `nexa_app` login. It stops if the role or schema exists. Keep this schema out of the public Data API.
 3. The only result cell contains a private line beginning with `NEXA_DATABASE_PASSWORD`. Store it securely and use it in place of the example line below. Never share it in chat, a screenshot or a commit. If lost, an administrator can reset just this role with `\password nexa_app` in a trusted `psql` session. The app can insert attendance but has no permission to update or delete recorded marks. It checks the tables on startup.
 4. In **Connect → Session pooler** copy the project-specific host, port and project reference. Replace the default username with `nexa_app.PROJECT-REF`. Use the project's publishable key for authentication. Keep the database password separate from the connection URL so special characters need no URL encoding.
@@ -66,11 +67,13 @@ ENABLE_BIOMETRICS = false
 
 ### How school mode works
 
-- Use a comma-separated allowlist for teacher emails. Assign the correct role before first sign-in. Changes to a stored account’s email or role require administrator reconciliation.
-- A student requests enrollment with a class code. A teacher checks the account against the official roster and approves it. Only approved members are included. A student can leave a class without deleting past marks.
+- Use a comma-separated allowlist for teacher emails. For first-time registration, choose **Teacher sign in → Register an approved teacher email** and confirm the email. Existing confirmed email accounts still work on that screen. Assign the correct role before first sign-in. Changes to a stored account’s email or role require administrator reconciliation.
+- A valid class code creates a pending enrollment. The app serializes requests per class and blocks duplicate roll numbers while pending or approved. Only approved members are included in the register. Leaving a class preserves past marks.
+- Teacher logins use Supabase Auth. Student passes use the same private Supabase PostgreSQL database and do not create entries in **Authentication → Users**. In the existing `nexa_v2.people` table, the `email` field holds a public roll number and reference for pass accounts. Their IDs use a separate prefix and a SHA-256 digest of a randomly generated 160-bit pass. The pass itself is never written to the database. Do not put passes in links, messages, exports or logs.
+- Membership is stored in `members`, class periods in `lectures` and attendance in `marks`. No schema changes are required for an existing NexaAttend 2 project.
 - One PostgreSQL transaction saves the whole roster. The key is class, local teaching date, period and student. A retry with identical marks adds nothing. Another set of marks for an existing period is rejected. Review all marks before saving. Corrections after saving require a separate authorized process.
-- A school account must sign in through Supabase Auth. Optional camera verification compares only with that signed-in profile. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.
-- If biometric use is approved, enable it only after obtaining permission, establishing a retention and recovery process and calibrating with separate consented captures. Students can enroll and remove templates in **Recognition settings**. Use **Manual register** when biometric use is inappropriate. Administrators must provide account recovery if a student cannot complete an optional camera check. A verified account is still required after recovery.
+- Optional camera verification runs after email or private pass authentication and compares only with that signed-in profile. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.
+- If biometric use is approved, enable it only after obtaining permission, establishing a retention and recovery process and calibrating with separate consented captures. Students can enroll and remove templates in **Recognition settings**. Use **Manual register** when biometric use is inappropriate. Administrators must provide account recovery if a student cannot complete an optional camera check. Account authentication is still required after recovery.
 - The backend stores derived face and voice vectors in the private database. It does not write raw uploads to disk. Protect database access and backups. Deleting templates does not erase existing backups. Treat both original and derived biometric data as sensitive.
 - `FACE_DISTANCE`, `FACE_MARGIN`, `VERIFY_DISTANCE` and `VOICE_SIMILARITY` are experimental settings between 0 and 1. Defaults are illustrative. Measure wrong accepts, wrong rejects and ambiguous matches on held-out data before enabling. Voice clips need pauses and clear speech. Voice-only matches, missed students and ambiguous faces stay in review.
 
@@ -83,4 +86,4 @@ python -m unittest discover -s tests -v
 python -m pip check
 ```
 
-For an additional disposable PostgreSQL concurrency test on Linux run `python -m pip install pgserver==0.1.4` and `python tests/check_postgres.py`. It starts an isolated loopback database with generated credentials. The tests cover simulated sign-in, teacher and student screens, duplicate detections, roster checks, save retries and same-day lectures. They do not replace tests with a real school account and consented media.
+For an additional disposable PostgreSQL concurrency test on Linux run `python -m pip install pgserver==0.1.4` and `python tests/check_postgres.py`. It starts an isolated loopback database with generated credentials. The tests cover simulated email sign-in, student pass creation and sign-in, concurrent enrollment, teacher approval, duplicate detections, roster checks, save retries and same-day lectures. They do not replace tests with a real school account and consented media.

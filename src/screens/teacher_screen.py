@@ -64,6 +64,10 @@ def manage(cfg, db, uid, subject):
     with st.container(border=True):
         code = subject["invite"]
         st.caption("Class join code")
+        if not cfg.demo:
+            st.write(
+                "Share this code with your class. Students choose New student and enter their name and roll number."
+            )
         st.code(code, language=None)
         if cfg.public_url or cfg.demo:
             with st.expander("Share QR code"):
@@ -78,15 +82,27 @@ def manage(cfg, db, uid, subject):
                 st.code(link, language=None)
                 if cfg.demo:
                     st.caption("The demo code is only valid in this browser session.")
+    if not cfg.demo:
+        with st.expander("A student lost their pass"):
+            st.write(
+                "Verify their identity in person. Decline the pending request or remove the old entry. "
+                "Ask them to join again and check their new reference before approval. "
+                "Older marks stay in Records under the previous reference. They do not transfer automatically."
+            )
     pending = db.roster(uid, sid, 0)
     if pending:
         st.subheader("Pending approval")
         st.caption(
-            "Verify each school email against the official class list before approving."
+            "Check the class list and match the student’s on-screen reference in person. Never ask for their private pass."
         )
         for p in pending:
             a, b, c = st.columns([3, 1, 1])
-            a.text(p["name"] + " · " + p["email"])
+            a.text(p["name"])
+            a.caption(
+                ("Email" if "@" in p["email"] else "Roll · Reference")
+                + "   "
+                + p["email"]
+            )
             for button, action in ((b, "approve"), (c, "remove")):
                 if button.button(
                     "Approve" if action == "approve" else "Decline",
@@ -98,12 +114,15 @@ def manage(cfg, db, uid, subject):
     st.subheader(f"Enrolled students ({len(people)})")
     if people:
         st.dataframe(
-            [{"Name": r["name"], "Email": r["email"]} for r in people],
+            [
+                {"Name": r["name"], "Roll · Reference or email": r["email"]}
+                for r in people
+            ],
             width="stretch",
             hide_index=True,
         )
         with st.expander("Remove a student"):
-            selectable = {p["id"]: p["email"] for p in people}
+            selectable = {p["id"]: p["name"] + " · " + p["email"] for p in people}
             target = st.selectbox(
                 "Account", list(selectable), format_func=selectable.get, index=None
             )
@@ -111,7 +130,7 @@ def manage(cfg, db, uid, subject):
                 db.membership(uid, sid, target, "remove")
                 flash("Student removed. Existing records were retained.")
     else:
-        st.caption("New enrollment requests will appear here.")
+        st.caption("Approved students will appear here.")
 
 
 def capture(cfg, db, uid, subject):
@@ -282,7 +301,7 @@ def records(db, uid, subject, lecture=None):
                 "Date": r["day"],
                 "Period": r["period"],
                 "Student": r["name"],
-                "Email": r["email"],
+                "Roll · Reference or email": r["email"],
                 "Status": "Present" if r["present"] else "Absent",
             }
             for r in filtered
