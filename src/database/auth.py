@@ -1,10 +1,13 @@
 """Authenticate independently of face matching. Never share an auth client across sessions."""
 
+import json
+import time
 from datetime import date, timedelta
-import time, json
-from .db import Store
-from .student_pass import is_pass_student, StudentSession
+
 from src.pipelines.logic import verify_linked_face
+
+from .db import Store
+from .student_pass import StudentSession, is_pass_student
 
 
 def demo_store():
@@ -44,12 +47,16 @@ def demo_store():
     return db
 
 
-def client(cfg):
+def client(cfg, *, storage=None):
     from supabase import ClientOptions, create_client
 
     # Each request authenticates independently. Do not retain a refresh timer
     # or a persisted SDK session after a user leaves the Streamlit workspace.
-    options = ClientOptions(auto_refresh_token=False, persist_session=False)
+    options = ClientOptions(
+        auto_refresh_token=False, persist_session=False, flow_type="pkce"
+    )
+    if storage is not None:
+        options.storage = storage
     return create_client(cfg.url, cfg.public_key, options=options)
 
 

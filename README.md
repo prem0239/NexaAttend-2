@@ -16,6 +16,12 @@ Students need a class code only for enrollment. They can sign in again with thei
 
 **Lost or exposed pass** — Notify each class teacher. After an identity check, remove the affected membership or decline its pending request. A removed membership stops that pass from viewing the class's marks. The student can request a new pass through **New student**. Old marks stay attached to the old reference in the teacher's records and do not automatically transfer. A pass is reusable and anyone who has it can open that student account. Removing a student from one class does not revoke access to other classes.
 
+## Teacher password reset
+
+Choose **Teacher sign in → Forgot password?** and enter your approved teacher email. Select **Send reset email**, then open the latest **Reset Password** email. Check spam if needed. Follow the link and choose a new NexaAttend password of at least 12 characters. Sign in with that password and leave registration unchecked. Never share the link or password. Registering again does not change an existing password.
+
+The app requests a Supabase PKCE reset with the HTTPS `APP_URL` as the destination. Each email opens a separate tab. Only the one-time verifier and request information are kept in the server process while waiting for the callback. Finish within 15 minutes. An app restart or a different replica invalidates a pending request, so use a single instance or provide a shared expiring verifier store before scaling out. Request a fresh reset after an expired link. The reset creates no attendance session, makes no changes to the register and requires no admin key.
+
 ## Try the local demo
 
 Running locally without school configuration uses fictional records and an in-memory database per browser session. It never needs a password, camera, microphone or school database. A refresh can reset the session.

@@ -1,11 +1,13 @@
 """Exercise the school UI with simulated Supabase responses and isolated storage."""
 
+import time
 from pathlib import Path
 from types import SimpleNamespace
-import time
 from unittest import TestCase
 from unittest.mock import patch
+
 from streamlit.testing.v1 import AppTest
+
 from src.database.config import Settings
 from src.database.db import Store
 
@@ -80,7 +82,9 @@ class School(TestCase):
         self.assertNotIn("session", a.session_state)
 
         self.assertFalse(a.checkbox[0].value)
-        self.assertIn("confirmation link", a.success[0].value)
+        self.assertIn("confirmation link", a.info[0].value)
+        self.assertIn("Already registered?", a.info[0].value)
+        self.assertFalse(a.success)
         self.assertEqual([field.value for field in a.text_input], ["", ""])
 
     def test_email_errors_do_not_open_a_session(self):

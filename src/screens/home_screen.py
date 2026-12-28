@@ -1,9 +1,13 @@
 import time
+
 import streamlit as st
+from supabase_auth.errors import AuthError
+
+from src.database import student_pass
 from src.database.auth import authenticate, client, confirm_face
 from src.database.db import Conflict
-from src.database import student_pass
 from src.pipelines.face_pipeline import one_face
+from src.screens.password_reset import forgot_password, show_recovery
 from src.ui.base_layout import hero
 
 
@@ -73,6 +77,8 @@ def home_screen(cfg, db):
         "Welcome to NexaAttend",
         "Join a class, check your attendance or open the teacher register.",
     )
+    if show_recovery(cfg):
+        return
     pending = st.session_state.get("pending")
     if pending:
         if pending["expires"] < time.time() or pending["tries"] >= 3:
@@ -181,18 +187,29 @@ def finish_login(account, token, until):
 
 
 def email_login(cfg, db):
-    st.caption("For teachers and existing verified email accounts.")
+    st.caption(
+        "Use your NexaAttend password. Register only if this is your first visit."
+    )
     if st.session_state.pop("registration_submitted", False):
         st.session_state.teacher_signup = False
-        st.success("Open the confirmation link in your inbox, then sign in here.")
+        st.info(
+            "New account? Check your inbox and spam for the confirmation link. "
+            "Already registered? Sign in or use Forgot password. Registering again does not change your password."
+        )
     signup = st.checkbox("Register an approved teacher email", key="teacher_signup")
     view = "Create account" if signup else "Sign in"
     with st.form(f"credentials_{view}", clear_on_submit=True):
         if signup:
             name = st.text_input("Full name", max_chars=80)
         email = st.text_input("Email", max_chars=254).strip()
-        password = st.text_input("Password", type="password")
+        password = st.text_input(
+            "Password",
+            type="password",
+            autocomplete="new-password" if signup else "current-password",
+        )
         submit = st.form_submit_button(view, type="primary", width="stretch")
+    if not signup:
+        forgot_password()
     if submit:
         if not email or not password:
             st.warning("Enter an email and password.")
@@ -223,8 +240,11 @@ def email_login(cfg, db):
                         },
                     }
                 )
-            except Exception as exc:
+            except (AuthError, ValueError, PermissionError) as exc:
                 code = getattr(exc, "code", None)
+                if code in ("user_already_exists", "email_exists"):
+                    st.session_state.registration_submitted = True
+                    st.rerun()
                 if code in ("over_email_send_rate_limit", "over_request_rate_limit"):
                     st.warning(
                         "Too many requests. Check your inbox for an existing link or try again later."
@@ -243,9 +263,29 @@ def email_login(cfg, db):
         else:
             try:
                 account, token, until = authenticate(cfg, db, email, password)
-            except Exception:
-                st.error(
-                    "Sign in failed. Check your email, confirmation status and password."
-                )
+            except (AuthError, ValueError, PermissionError) as exc:
+                code = getattr(exc, "code", None)
+                if code == "invalid_credentials" or (
+                    isinstance(exc, AuthError)
+                    and not code
+                    and getattr(exc, "status", None) == 400
+                ):
+                    st.error(
+                        "Email or password did not match. Use Forgot password to reset your NexaAttend password."
+                    )
+                elif code == "email_not_confirmed":
+                    st.warning(
+                        "Confirm your teacher email first. Check your inbox and spam for the confirmation link."
+                    )
+                elif code == "over_request_rate_limit":
+                    st.warning("Too many sign-in attempts. Please try again later.")
+                elif isinstance(exc, PermissionError):
+                    st.error(
+                        "Unable to verify the profile. Ask your administrator to check the account and role."
+                    )
+                else:
+                    st.error(
+                        "Could not open your workspace. Please try again later or contact your administrator."
+                    )
                 return
             finish_login(account, token, until)
