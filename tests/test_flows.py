@@ -6,6 +6,7 @@ import time
 from datetime import date
 from pathlib import Path
 import os
+import numpy as np
 from streamlit.testing.v1 import AppTest
 from src.database.auth import authenticate, demo_store, confirm_face, check_session
 from src.database.config import Settings
@@ -101,7 +102,10 @@ class Register(unittest.TestCase):
     def test_duplicate_photo(self):
         self.roster[0]["face"] = json.dumps(v(0.2))
         with (
-            patch("src.pipelines.attendance.decode", return_value=None),
+            patch(
+                "src.pipelines.attendance.decode",
+                return_value=np.zeros((2, 2, 3), dtype=np.uint8),
+            ),
             patch(
                 "src.pipelines.attendance.get_face_embeddings", return_value=[v(0.2)]
             ) as face,

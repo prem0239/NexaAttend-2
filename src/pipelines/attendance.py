@@ -1,6 +1,6 @@
 import json
 from hashlib import sha256
-from .logic import match_photo, review_rows, sample_vectors
+from .logic import match_photo, match_photos, review_rows, sample_vectors
 from .face_pipeline import get_face_embeddings, decode
 from .voice_pipeline import process_bulk_audio
 
@@ -9,6 +9,8 @@ def classroom(records, images, audio, cfg, sample=False):
     """Use compact review numbers so email and database IDs stay out of exported state."""
     if len(images) > 8:
         raise ValueError("Limit each batch to eight photos.")
+    if len({r["id"] for r in records}) != len(records):
+        raise ValueError("Duplicate student in the class register.")
     roster = {
         i: dict(
             name=r["name"],
@@ -42,15 +44,25 @@ def classroom(records, images, audio, cfg, sample=False):
         if not cfg.biometrics or cfg.demo:
             raise PermissionError("Biometric processing disabled.")
         seen = set()
+        pixels = set()
+        queries = {}
         for i, raw in enumerate(images, 1):
             digest = sha256(raw).digest()
             if digest in seen:
                 repeats += 1
                 continue
             seen.add(digest)
-            faces = get_face_embeddings(decode(raw))
-            photos[f"Photo {i}"] = match_photo(
-                faces, roster, radius=cfg.face_radius, gap=cfg.face_gap
+            image = decode(raw)
+            # The same pixels can arrive with different file metadata.
+            fingerprint = (image.shape, sha256(image).digest())
+            if fingerprint in pixels:
+                repeats += 1
+                continue
+            pixels.add(fingerprint)
+            queries[f"Photo {i}"] = get_face_embeddings(image, include_rejected=True)
+        if queries:
+            photos = match_photos(
+                queries, roster, radius=cfg.face_radius, gap=cfg.face_gap
             )
         if audio:
             candidates = {
@@ -63,6 +75,4 @@ def classroom(records, images, audio, cfg, sample=False):
     for row in rows:
         i = row["ID"]
         row["Account"] = records[i - 1]["email"]
-        if row["Evidence"] == "Voice":
-            row["Status"] = "Review"
     return rows, sum(v[2] for v in photos.values()), repeats

@@ -75,7 +75,7 @@ ENABLE_BIOMETRICS = false
 - Optional camera verification runs after email or private pass authentication and compares only with that signed-in profile. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.
 - If biometric use is approved, enable it only after obtaining permission, establishing a retention and recovery process and calibrating with separate consented captures. Students can enroll and remove templates in **Recognition settings**. Use **Manual register** when biometric use is inappropriate. Administrators must provide account recovery if a student cannot complete an optional camera check. Account authentication is still required after recovery.
 - The backend stores derived face and voice vectors in the private database. It does not write raw uploads to disk. Protect database access and backups. Deleting templates does not erase existing backups. Treat both original and derived biometric data as sensitive.
-- `FACE_DISTANCE`, `FACE_MARGIN`, `VERIFY_DISTANCE` and `VOICE_SIMILARITY` are experimental settings between 0 and 1. Defaults are illustrative. Measure wrong accepts, wrong rejects and ambiguous matches on held-out data before enabling. Voice clips need pauses and clear speech. Voice-only matches, missed students and ambiguous faces stay in review.
+- `FACE_DISTANCE`, `FACE_MARGIN`, `VERIFY_DISTANCE` and `VOICE_SIMILARITY` are experimental settings between 0 and 1. Defaults are illustrative. Measure wrong accepts, wrong rejects and ambiguous matches on held-out data before enabling. For enrollment, take a clear, front-facing photo alone. Small, cropped, blurry or unstable captures can be rejected. For voice attendance, have each student speak clearly for 3–5 seconds and leave a second of silence between speakers. The model needs multiple agreeing windows. Voice-only matches, missed students and ambiguous faces stay in review. These checks cannot detect every replay or separate people who talk over one another.
 
 ## Tests
 
@@ -85,5 +85,7 @@ Run with demo settings and no school credentials.
 python -m unittest discover -s tests -v
 python -m pip check
 ```
+
+Run `python tests/check_recognition.py` to exercise dlib and the voice model offline with synthetic inputs. This optional test requires FFmpeg with the flite filter. It uses no student files and does not measure real-world accuracy.
 
 For an additional disposable PostgreSQL concurrency test on Linux run `python -m pip install pgserver==0.1.4` and `python tests/check_postgres.py`. It starts an isolated loopback database with generated credentials. The tests cover simulated email sign-in, student pass creation and sign-in, concurrent enrollment, teacher approval, duplicate detections, roster checks, save retries and same-day lectures. They do not replace tests with a real school account and consented media.
