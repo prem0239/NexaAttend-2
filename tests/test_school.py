@@ -79,6 +79,32 @@ class School(TestCase):
         self.assertFalse(self.store.list("SELECT * FROM people"))
         self.assertNotIn("session", a.session_state)
 
+        self.assertEqual(a.radio[0].value, "Sign in")
+        self.assertIn("confirmation link", a.success[0].value)
+        self.assertEqual([field.value for field in a.text_input], ["", ""])
+
+    def test_email_errors_do_not_open_a_session(self):
+        from supabase_auth.errors import AuthApiError
+
+        a = self.app
+        a.radio[0].set_value("Create account").run()
+        for error, expected in (
+            ("email_address_not_authorized", "check email delivery"),
+            ("over_email_send_rate_limit", "try again later"),
+        ):
+            self.signup.side_effect = AuthApiError("private error details", 400, error)
+            for field, value in zip(
+                a.text_input, ["Example", self.student, "mock credential"]
+            ):
+                field.set_value(value)
+            a.button[0].click().run()
+            self.assertFalse(a.exception or a.success)
+            self.assertNotIn("session", a.session_state)
+            self.assertEqual(a.radio[0].value, "Create account")
+            notice = (list(a.error) + list(a.warning))[0].value
+            self.assertIn(expected, notice)
+            self.assertNotIn("private error details", notice)
+
     def test_face_gate_blocks_workspace_until_verified(self):
         a = self.app
         self.store.register("student", self.student, "Student", "student")

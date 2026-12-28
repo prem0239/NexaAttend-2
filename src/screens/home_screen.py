@@ -100,13 +100,20 @@ def home_screen(cfg, db):
             del st.session_state.pending
             st.rerun()
         return
+    if st.session_state.pop("registration_submitted", False):
+        st.session_state.account_view = "Sign in"
+        st.success(
+            "Check your inbox and spam folder. Open the confirmation link, then sign in here. "
+            "If you already confirmed your email, you can sign in now."
+        )
     view = st.radio(
         "Account",
         ["Sign in", "Create account"],
+        key="account_view",
         horizontal=True,
         label_visibility="collapsed",
     )
-    with st.form("credentials", clear_on_submit=True):
+    with st.form(f"credentials_{view}", clear_on_submit=True):
         if view == "Create account":
             st.caption(
                 "Use your school email and a password of at least 12 characters. Confirm your email before signing in."
@@ -140,13 +147,23 @@ def home_screen(cfg, db):
                         },
                     }
                 )
-                st.success(
-                    "Check your email for a confirmation link, then return here to sign in."
-                )
-            except Exception:
-                st.error(
-                    "Registration could not be completed. Check your email or contact your administrator."
-                )
+            except Exception as exc:
+                code = getattr(exc, "code", None)
+                if code in ("over_email_send_rate_limit", "over_request_rate_limit"):
+                    st.warning(
+                        "Too many requests. Check your inbox for an existing link or try again later."
+                    )
+                elif code == "email_address_not_authorized":
+                    st.error(
+                        "The school's email service cannot send to this address yet. Ask your teacher to check email delivery."
+                    )
+                else:
+                    st.error(
+                        "Registration could not be completed. Check your email or contact your administrator."
+                    )
+                return
+            st.session_state.registration_submitted = True
+            st.rerun()
         else:
             try:
                 account, token, until = authenticate(cfg, db, email, password)

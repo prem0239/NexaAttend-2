@@ -1,12 +1,23 @@
 # NexaAttend 2
 
-[Open the live demo](https://nexaattend-2.streamlit.app/)
+[Open the NexaAttend 2 sign-in page](https://nexaattend-2.streamlit.app/)
 
 Prem Bhoi’s Streamlit attendance app for teachers and students. Built from [Nexa-Attendance](https://github.com/prem0239/Nexa-Attendance/tree/34041b472b37652846043b6372f526f72edddfcf) with independent account login, one register per class period and a fresh interface.
 
-## Try the demo
+## First class on the hosted app
 
-The default app uses fictional records and an in-memory database per browser session. It never needs a password, camera, microphone or school database. A refresh can reset the session.
+The hosted portal uses Supabase Auth and persistent attendance records. The teacher and student workspaces open from the same sign-in form. Use a unique NexaAttend password with at least 12 characters.
+
+1. **Teacher** — Sign in with an approved teacher email and open **Classes → Create a subject**. Enter a subject name, code and section. Share the class code or QR privately.
+2. **Student** — Choose **Create account**, confirm the email, then sign in. Open **Join a class**, enter the class code and select **Request enrollment**.
+3. **Teacher** — Check the student's name and email against your roster in **Classes → Pending approval**. Choose **Approve**. Open **Attendance**, select the subject, date and period, then review and confirm each mark before saving.
+4. **Check the result** — Teachers can open **Records** to export a CSV. Students can open **History** to see their own marks.
+
+In Supabase, accounts appear under **Authentication → Users**. The first successful app sign-in creates a profile in **Table Editor → schema nexa_v2 → people**. Check **members** for enrollment, **lectures** for class periods and **marks** for attendance. No attendance tables are expected in the public schema.
+
+## Try the local demo
+
+Running locally without school configuration uses fictional records and an in-memory database per browser session. It never needs a password, camera, microphone or school database. A refresh can reset the session.
 
 1. Open **Teacher**, select a class and period, then choose **Review attendance**.
 2. Asha appears in two sample photos and has one row. Dev has a face match and a voice match. Jay and Meera have uncertain matches. Voice-only evidence also needs review.
