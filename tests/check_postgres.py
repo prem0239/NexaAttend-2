@@ -66,6 +66,23 @@ def run(uri):
     assert len(db.records("T", sid)) == 2
     assert db.save("T", sid, "2026-12-01", 2, marks) == "saved"
     assert len(db.history("A")) == 2
+    from src.database import checkins
+
+    day = checkins.today()
+    checkins.open_window(db, "T", sid, day, 20)
+    code = checkins.window(db, "T", sid, day, 20)["code"]
+
+    def tap(_):
+        wait.wait(timeout=8)
+        return checkins.submit(db, "A", sid, code)[1]
+
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        assert sorted(threads.map(tap, range(2))) == [False, True]
+    seen = checkins.close_for_review(db, "T", sid, day, 20)
+    assert seen == {"A"}
+    assert db.save("T", sid, day, 20, marks, reviewed_checkins=seen) == "saved"
+    assert checkins.window(db, "T", sid, day, 20) is None
+    print("PASS · Concurrent check-ins counted once and finalized")
     cfg = Settings(demo=False)
     waiting = Barrier(2)
 

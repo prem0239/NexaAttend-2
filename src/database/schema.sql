@@ -75,10 +75,32 @@ CREATE TABLE IF NOT EXISTS pass_recovery_requests (
 CREATE INDEX IF NOT EXISTS recovery_student ON pass_recovery_requests(student,expires_at);
 CREATE INDEX IF NOT EXISTS recovery_subject ON pass_recovery_requests(subject,status,expires_at);
 -- END RECOVERY
+-- BEGIN CHECKINS
+CREATE TABLE checkin_windows (
+  subject TEXT NOT NULL REFERENCES subjects(id),
+  day TEXT NOT NULL,
+  period INTEGER NOT NULL CHECK(period BETWEEN 1 AND 24),
+  code TEXT NOT NULL UNIQUE,
+  expires_at BIGINT NOT NULL,
+  PRIMARY KEY(subject,day,period)
+);
+CREATE TABLE student_checkins (
+  subject TEXT NOT NULL,
+  day TEXT NOT NULL,
+  period INTEGER NOT NULL,
+  student TEXT NOT NULL,
+  PRIMARY KEY(subject,day,period,student),
+  FOREIGN KEY(subject,day,period) REFERENCES checkin_windows(subject,day,period) ON DELETE CASCADE,
+  FOREIGN KEY(subject,student) REFERENCES members(subject,student) ON DELETE CASCADE
+);
+CREATE INDEX checkins_by_student ON student_checkins(student,day);
+-- END CHECKINS
 -- END SHARED TABLES
 
   REVOKE ALL ON ALL TABLES IN SCHEMA nexa_v2 FROM PUBLIC;
   GRANT USAGE ON SCHEMA nexa_v2 TO nexa_app;
+  GRANT SELECT, INSERT, DELETE, UPDATE(code,expires_at) ON checkin_windows TO nexa_app;
+  GRANT SELECT, INSERT ON student_checkins TO nexa_app;
   GRANT SELECT, INSERT ON people, subjects, members, lectures, marks TO nexa_app;
   GRANT SELECT, INSERT, UPDATE(pass_hash) ON student_credentials TO nexa_app;
   GRANT SELECT, INSERT, UPDATE(status), DELETE ON pass_recovery_requests TO nexa_app;

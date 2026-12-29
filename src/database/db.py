@@ -254,7 +254,7 @@ class Store:
                 ).fetchall()
             ]
 
-    def save(self, uid, sid, day, period, marks):
+    def save(self, uid, sid, day, period, marks, *, reviewed_checkins=()):
         date.fromisoformat(day)
         if (
             type(period) is not int
@@ -288,6 +288,33 @@ class Store:
                         "This period already has different marks. Open Records to check it."
                     )
                 return "already_saved"
+            # The same class lock serializes check-in, review and final save.
+            window = q(
+                "SELECT expires_at FROM checkin_windows WHERE subject=? AND day=? AND period=?",
+                sid,
+                day,
+                period,
+            ).fetchone()
+            if window:
+                submissions = {
+                    r["student"]
+                    for r in q(
+                        "SELECT student FROM student_checkins WHERE subject=? AND day=? AND period=?",
+                        sid,
+                        day,
+                        period,
+                    ).fetchall()
+                }
+                if window["expires_at"] or submissions != set(reviewed_checkins):
+                    raise Conflict(
+                        "Check-ins changed. Discard the draft and review attendance again."
+                    )
+                q(
+                    "DELETE FROM checkin_windows WHERE subject=? AND day=? AND period=?",
+                    sid,
+                    day,
+                    period,
+                )
             enrolled = {
                 r["student"]
                 for r in q(

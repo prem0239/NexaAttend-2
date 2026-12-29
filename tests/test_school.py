@@ -279,3 +279,37 @@ class School(TestCase):
         self.assertNotEqual(student.code[0].value, old)
         self.submit("I saved my pass · Continue")
         self.assertEqual(student.session_state.session["uid"], uid)
+
+    def test_student_checkin_ui(self):
+        from src.database import student_pass
+
+        cfg = Settings(demo=False)
+        db = self.store
+        db.register("teacher", self.owner, "Teacher", "teacher")
+        sid = db.create_subject("teacher", "Test", "CS", "A")
+        invite = db.subjects("teacher")[0]["invite"]
+        private = student_pass.enroll(cfg, db, invite, "Example", "7")
+        uid = student_pass.sign_in(cfg, db, private)[0]["id"]
+        db.membership("teacher", sid, uid, "approve")
+        teacher = self.app
+        self.login(self.owner)
+        self.submit("Open check-in")
+        code = teacher.code[0].value
+        self.assertEqual(len(code), 8)
+        self.app = student = AppTest.from_file(
+            str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=15
+        ).run()
+        student.text_input[0].set_value(private)
+        self.submit("Sign in")
+        self.assertFalse(student.code)
+        student.text_input[0].set_value(code.lower())
+        self.submit("Mark myself present")
+        self.assertIn("Checked in", student.success[0].value)
+        self.assertFalse(db.history(uid))
+        self.app = teacher
+        self.submit("Review attendance")
+        self.assertEqual(teacher.dataframe[0].value["Status"].tolist(), ["Present"])
+        teacher.checkbox[0].check().run()
+        self.submit("Save attendance")
+        student.radio[0].set_value("History").run()
+        self.assertEqual(student.dataframe[0].value["Status"].tolist(), ["Present"])

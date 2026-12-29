@@ -177,7 +177,9 @@ def home_screen(cfg, db):
                 )
                 return
             finish_login(*result)
-        st.caption("First visit? Select New student.")
+        st.caption(
+            "First visit? Select New student. To check in, sign in with your private pass and enter the attendance code under My classes."
+        )
     else:
         email_login(cfg, db)
 

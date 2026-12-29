@@ -14,6 +14,12 @@ Students need a class code only for enrollment. They can sign in again with thei
 4. **Attendance** — Select the subject, date and period. Review and confirm each mark, then save. Teachers can download a CSV in **Records**. Students can check **History** after approval.
 5. **Next subject** — Students with a pass should sign in and use **Join a class** with the next code. Use one roll number across subjects.
 
+## Mark yourself present
+
+1. The teacher selects **Attendance**, the subject, today's date (India time) and period, then **Open check-in**. Share the eight-character code with students in the room. It expires in five minutes.
+2. Approved students open **My classes**, enter the attendance code under the matching subject and choose **Mark myself present**. Each student gets one submission per period. The class join code is separate.
+3. The teacher chooses **Review attendance** to close check-in. Check submissions against the class before saving. A shared code alone cannot prove physical presence. Discarding the draft and reopening check-in retains existing submissions. Saving replaces temporary check-ins with the final register. Students can see their marks in **History**.
+
 ## Lost or exposed student pass
 
 1. In **Student sign in → Forgot student pass?**, enter the code of an approved class and your roll number. Select **Request new pass**. Keep that tab open.

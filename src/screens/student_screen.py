@@ -1,3 +1,5 @@
+from src.database import checkins
+from src.screens.checkins import student_form
 import streamlit as st
 from src.pipelines.face_pipeline import one_face
 from src.database.student_pass import is_pass_student
@@ -43,6 +45,17 @@ def student_screen(cfg, db, account):
     if tab == "My classes":
         if not subjects:
             st.info("Use your teacher’s join code to request your first class.")
+        submitted = {}
+        if not cfg.demo and any(s["approved"] for s in subjects):
+            st.caption(
+                "To mark yourself present, ask your teacher for today's five-minute attendance code. Use the code under your class below."
+            )
+            for item in db.list(
+                "SELECT subject,period FROM student_checkins WHERE student=? AND day=? ORDER BY period",
+                uid,
+                checkins.today(),
+            ):
+                submitted.setdefault(item["subject"], []).append(item["period"])
         cols = st.columns(2)
         for i, s in enumerate(subjects):
             with cols[i % 2]:
@@ -50,6 +63,8 @@ def student_screen(cfg, db, account):
                 subject_card(s, sum(m["present"] for m in own), len(own))
                 if not s["approved"]:
                     st.caption("Waiting for teacher approval")
+                elif not cfg.demo:
+                    student_form(db, uid, s["id"], submitted.get(s["id"], []))
                 with st.expander("Membership · " + s["code"] + " · " + s["section"]):
                     st.caption(
                         "Leaving hides this class’s marks until you are approved again."

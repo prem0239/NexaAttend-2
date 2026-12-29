@@ -1,3 +1,5 @@
+from src.database import checkins
+from src.screens.checkins import show_window
 from src.screens.pass_recovery import teacher_requests
 from datetime import datetime, timezone, timedelta
 import io
@@ -162,6 +164,8 @@ def capture(cfg, db, uid, subject):
         st.info("Approve enrollment requests in Classes to take attendance.")
         return
     if "draft" not in st.session_state:
+        if not cfg.demo and day == today:
+            show_window(db, uid, sid, stamp, period)
         uploads = []
         camera = audio = None
         sample = False
@@ -232,7 +236,23 @@ def capture(cfg, db, uid, subject):
                 "Could not prepare matches. Check the files or turn off suggestions and use the manual register."
             )
             return
+        submitted = (
+            checkins.close_for_review(db, uid, sid, stamp, period)
+            if not cfg.demo
+            else set()
+        )
+        for row in rows:
+            if roster[row["ID"] - 1]["id"] in submitted:
+                evidence = row["Evidence"]
+                row["Evidence"] = (
+                    "Student check-in"
+                    if evidence == "No match"
+                    else evidence + " + Student check-in"
+                )
+                if "Ambiguous face" not in evidence:
+                    row["Status"] = "Present"
         st.session_state.draft = (
+            submitted,
             scope,
             rows,
             [p["id"] for p in roster],
@@ -240,7 +260,14 @@ def capture(cfg, db, uid, subject):
             duplicates,
         )
         st.rerun()
-    original, rows, ids, unknown, duplicates = st.session_state.draft
+    if len(st.session_state.draft) != 6:
+        st.session_state.pop("draft")
+        st.rerun()
+    submitted, original, rows, ids, unknown, duplicates = st.session_state.draft
+    if submitted:
+        st.info(
+            f"{len(submitted)} student check-in(s). Verify who is in the room before saving. A code can be shared."
+        )
     if original != scope:
         st.error("Class changed. Restart your review.")
         return
@@ -255,7 +282,7 @@ def capture(cfg, db, uid, subject):
 
     def save(marks):
         mapped = {ids[m["student_id"] - 1]: m["is_present"] for m in marks}
-        result = db.save(uid, sid, stamp, period, mapped)
+        result = db.save(uid, sid, stamp, period, mapped, reviewed_checkins=submitted)
         st.session_state.pop("draft", None)
         flash(
             "Already saved. No extra rows added."
