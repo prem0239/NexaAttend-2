@@ -4,7 +4,7 @@ from src.screens.pass_recovery import teacher_requests
 from datetime import datetime, timezone, timedelta
 import io
 from uuid import uuid4
-from src.screens import reports
+from src.screens import reports, smart_attendance
 import streamlit as st
 from src.pipelines.attendance import classroom
 from src.ui.base_layout import hero, flash, review
@@ -184,40 +184,9 @@ def capture(cfg, db, uid, subject):
                     "Two sample photos and one voice clip. Asha appears twice. Jay and Meera look similar."
                 )
         elif cfg.biometrics:
-            ai = st.toggle("Suggest matches from photos or audio")
-            if ai:
-                allow = st.checkbox(
-                    "I have permission to process everyone in these recordings."
-                )
-                if allow:
-                    uploads = st.file_uploader(
-                        "Classroom photos",
-                        type=["jpg", "jpeg", "png"],
-                        accept_multiple_files=True,
-                        key="files_" + key,
-                    )
-                    if st.toggle("Use camera", key="cam_" + key):
-                        camera = st.camera_input(
-                            "Take a class photo", key="shot_" + key
-                        )
-                    if st.toggle("Use voice attendance", key="voice_" + key):
-                        audio = st.audio_input(
-                            "Record each person separately with pauses",
-                            key="clip_" + key,
-                        )
-                    st.caption(
-                        "Up to 8 photos including the camera. Keep the voice clip under 90 seconds. Voice matches require review."
-                    )
-                    if len(uploads or []) + int(camera is not None) > 8:
-                        st.warning(
-                            "Remove a photo to stay within the eight-photo limit."
-                        )
-                        allow = False
-                    elif not (uploads or camera or audio):
-                        st.info(
-                            "Add a photo or a recording, or turn off suggestions to review manually."
-                        )
-                        allow = False
+            uploads, camera, audio, allow = smart_attendance.capture_media(
+                db, uid, sid, key
+            )
         cards = st.toggle(
             "Mobile review",
             help="Show one card per student instead of a wide table.",
@@ -248,6 +217,7 @@ def capture(cfg, db, uid, subject):
                 "This class has no enrolled voice samples. Remove the recording or ask students to enroll in Recognition settings."
             )
             return
+        stats = {}
         try:
             with st.spinner("Preparing the class register…"):
                 rows, unknown, duplicates = classroom(
@@ -256,11 +226,12 @@ def capture(cfg, db, uid, subject):
                     audio.getvalue() if audio else None,
                     cfg,
                     sample=sample,
+                    stats=stats,
                 )
         except Exception as exc:
             print("Media processing failed", type(exc).__name__)
             st.error(
-                "Could not prepare matches. Check the files or turn off suggestions and use the manual register."
+                "Could not prepare matches. Use clear JPEG or PNG photos and a short recording, or choose Manual / check-in."
             )
             return
         submitted = (
@@ -278,6 +249,7 @@ def capture(cfg, db, uid, subject):
                 )
                 if "Ambiguous face" not in evidence:
                     row["Status"] = "Present"
+        st.session_state.recognition_stats = stats
         st.session_state.review_cards = cards
         st.session_state.draft = (
             submitted,
@@ -292,6 +264,7 @@ def capture(cfg, db, uid, subject):
         st.session_state.pop("draft")
         st.rerun()
     submitted, original, rows, ids, unknown, duplicates = st.session_state.draft
+    smart_attendance.results(st.session_state.get("recognition_stats"))
     if submitted:
         st.info(
             f"{len(submitted)} student check-in(s). Verify who is in the room before saving. A code can be shared."

@@ -5,7 +5,7 @@ from .face_pipeline import get_face_embeddings, decode
 from .voice_pipeline import process_bulk_audio
 
 
-def classroom(records, images, audio, cfg, sample=False):
+def classroom(records, images, audio, cfg, sample=False, *, stats=None):
     """Use compact review numbers so email and database IDs stay out of exported state."""
     if len(images) > 8:
         raise ValueError("Limit each batch to eight photos.")
@@ -71,6 +71,14 @@ def classroom(records, images, audio, cfg, sample=False):
                 if r.get("voice")
             }
             voices = process_bulk_audio(audio, candidates, cfg.voice_similarity)
+    if stats is not None and (images or audio):
+        stats.update(
+            photos=len(photos),
+            audio=bool(audio),
+            detected=sum(len(hits) + missed for hits, _, missed in photos.values()),
+            matched=len({sid for hits, _, _ in photos.values() for sid in hits}),
+            voices=len(voices),
+        )
     rows = review_rows(roster, photos, voices)
     for row in rows:
         i = row["ID"]

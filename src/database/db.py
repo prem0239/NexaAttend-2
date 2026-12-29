@@ -89,7 +89,9 @@ class Store:
     def update_templates(self, uid, face=None, voice=None, gate=False, remove=False):
         with self.tx() as q:
             row = q(
-                "SELECT face,voice FROM people WHERE id=? AND role='student'", uid
+                "SELECT face,voice FROM people WHERE id=? AND role='student'"
+                + (" FOR UPDATE" if self.dsn else ""),
+                uid,
             ).fetchone()
             if not row:
                 raise PermissionError()
@@ -102,6 +104,8 @@ class Store:
             if remove:
                 f = v = None
                 gate = False
+            if remove or face is not None:
+                q("DELETE FROM face_devices WHERE student=?", uid)
             if gate and not f:
                 raise ValueError("Photo required")
             q(

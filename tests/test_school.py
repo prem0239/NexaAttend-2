@@ -324,3 +324,52 @@ class School(TestCase):
         self.submit("Save attendance")
         student.radio[0].set_value("History").run()
         self.assertEqual(student.dataframe[0].value["Status"].tolist(), ["Present"])
+
+    def test_smart_capture_and_face_login_controls(self):
+        from src.database import student_pass
+        from src.pipelines.logic import sample_vectors
+
+        db = self.store
+        cfg = Settings(
+            demo=False, biometrics=True, dsn="test-school", teachers=(self.owner,)
+        )
+        db.register("teacher", self.owner, "Teacher", "teacher")
+        sid = db.create_subject("teacher", "Test", "CS", "A")
+        code = db.subjects("teacher")[0]["invite"]
+        private = student_pass.enroll(cfg, db, code, "Test", "7")
+        uid = student_pass.sign_in(cfg, db, private)[0]["id"]
+        db.membership("teacher", sid, uid, "approve")
+        db.update_templates(uid, face=sample_vectors(0.1), voice=[0.1] * 256)
+        with patch("src.database.config.read_config", return_value=cfg):
+            a = self.app.run()
+            a.radio[0].set_value("Face sign in").run()
+            self.assertFalse(a.exception or a.error)
+            self.assertNotIn("session", a.session_state)
+            a.radio[0].set_value("Student sign in").run()
+            a.text_input[0].set_value(private)
+            self.submit("Sign in")
+            a.radio[0].set_value("Recognition settings").run()
+            self.assertTrue(
+                next(b for b in a.button if b.label == "Link this browser").disabled
+            )
+            a.checkbox[0].check().run()
+            with patch("src.screens.face_signin.browser_link", return_value="linked"):
+                self.submit("Link this browser")
+            self.assertTrue(db.get("SELECT 1 FROM face_devices WHERE student=?", uid))
+            self.submit("Sign out")
+            self.login(self.owner)
+            for method in ["Classroom photo", "Voice attendance", "Photo + voice"]:
+                next(r for r in a.radio if r.label == "Attendance method").set_value(
+                    method
+                ).run()
+                next(c for c in a.checkbox if "permission" in c.label).check().run()
+                self.assertFalse(a.exception or a.error)
+                self.assertTrue(
+                    next(b for b in a.button if b.label == "Review attendance").disabled
+                )
+                self.assertEqual(
+                    bool(a.get("camera_input")), method != "Voice attendance"
+                )
+                self.assertEqual(
+                    bool(a.get("audio_input")), method != "Classroom photo"
+                )

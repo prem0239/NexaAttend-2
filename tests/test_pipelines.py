@@ -46,6 +46,48 @@ class Faces(unittest.TestCase):
         }
         self.options = dict(radius=0.46, gap=0.055)
 
+    def test_back_row_tiles_do_not_repeat_faces(self):
+        import dlib
+        from src.pipelines.face_pipeline import _group_boxes
+
+        image = np.zeros((400, 1600, 3), dtype=np.uint8)
+        first = dlib.rectangle(90, 80, 174, 164)
+        edge = dlib.rectangle(870, 70, 930, 130)
+        across = dlib.rectangle(70, 70, 130, 130)
+        detector = Mock(side_effect=[[first], [first, edge], [across]])
+        boxes = _group_boxes(image, detector)
+        self.assertEqual(len(boxes), 2)
+        self.assertEqual((boxes[1].center().x, boxes[1].center().y), (900, 100))
+
+    def test_whole_class_and_multiple_views(self):
+        records = [
+            dict(id=str(i), name=str(i), email=str(i), face=json.dumps(v(i * 0.65)))
+            for i in range(4)
+        ]
+        stats = {}
+        with (
+            patch(
+                "src.pipelines.attendance.decode",
+                side_effect=[
+                    np.zeros((2, 2), dtype=np.uint8),
+                    np.ones((2, 2), dtype=np.uint8),
+                ],
+            ),
+            patch(
+                "src.pipelines.attendance.get_face_embeddings",
+                side_effect=[[v(0.01), v(0.63), v(1.28), v(1.94)], [v(0.02), None]],
+            ),
+        ):
+            rows, unknown, _ = classroom(
+                records,
+                [b"one", b"two"],
+                None,
+                Settings(demo=False, biometrics=True),
+                stats=stats,
+            )
+        self.assertEqual([r["Status"] for r in rows], ["Present"] * 4)
+        self.assertEqual((stats["detected"], stats["matched"], unknown), (6, 4, 1))
+
     def test_strict_login(self):
         profile = {"student_id": 1, "face_embedding": v(0)}
         for faces in (

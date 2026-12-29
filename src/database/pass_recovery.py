@@ -104,6 +104,7 @@ def decide(db, teacher, sid, reference, approve):
         ):
             raise Conflict("This request is no longer available. Refresh requests.")
         if approve:
+            q("DELETE FROM face_devices WHERE student=?", row["student"])
             q(
                 """UPDATE pass_recovery_requests SET status='rejected' WHERE student=? AND id<>?
                 AND status IN ('pending','approved')""",

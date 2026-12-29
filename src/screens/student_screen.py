@@ -1,3 +1,4 @@
+from src.screens.face_signin import device_settings
 from src.screens import reports
 from src.database import checkins
 from src.screens.checkins import student_form
@@ -129,10 +130,10 @@ def student_screen(cfg, db, account):
                         else "You already joined or requested this class."
                     )
     else:
-        settings(db, account)
+        settings(cfg, db, account, any(s["approved"] for s in subjects))
 
 
-def settings(db, account):
+def settings(cfg, db, account, approved):
     uid = account["id"]
     info = db.get(
         "SELECT face IS NOT NULL AS has_photo,voice IS NOT NULL AS has_audio FROM people WHERE id=?",
@@ -143,6 +144,15 @@ def settings(db, account):
     st.caption(
         "Optional recognition for approved classes. Only the derived numerical templates are stored in the database. You can still use a manual register."
     )
+    if getattr(st.session_state.session["access"], "device_hash", ""):
+        st.info(
+            "You signed in with your face. Sign out and use your private pass to edit recognition or device settings."
+        )
+        return
+    device_settings(cfg, db, account, info["has_photo"], approved)
+    if "pending_face_link" in st.session_state:
+        return
+    st.subheader("Class attendance samples")
     consent = st.checkbox(
         "I agree to the collection and use of these templates for class attendance."
     )
@@ -190,9 +200,13 @@ def settings(db, account):
                 )
                 return
             db.update_templates(uid, fv, vv, gate)
-            flash("Recognition preferences saved.")
+            flash(
+                "Face saved. Link this browser to use Face sign in."
+                if image and is_pass_student(account)
+                else "Recognition preferences saved."
+            )
     if info["has_photo"] or info["has_audio"]:
         remove = st.checkbox("Delete both templates and turn off the extra face check")
         if st.button("Remove recognition data", disabled=not remove):
             db.update_templates(uid, remove=True)
-            flash("Templates deleted.")
+            flash("Templates deleted and face sign in disabled.")

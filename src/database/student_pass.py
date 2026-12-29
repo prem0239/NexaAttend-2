@@ -21,6 +21,7 @@ class StudentSession:
     uid: str
     expires: int
     credential: str
+    device_hash: str = ""
 
 
 def _principal(code):

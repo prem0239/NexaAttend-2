@@ -14,6 +14,23 @@ Students need a class code only for enrollment. They can sign in again with thei
 4. **Attendance** — Select the subject, date and period. Review and confirm each mark, then save. Teachers can download a CSV in **Records**. Students can check **History** after approval.
 5. **Next subject** — Students with a pass should sign in and use **Join a class** with the next code. Use one roll number across subjects.
 
+## Face sign in on one personal browser
+
+With recognition enabled, approved students can use their camera after one-time setup.
+
+1. Use **Student sign in** with the private pass. In **Recognition settings**, review the consent prompt. Choose **Capture a face sample**, take a clear solo photo and **Save settings**. A voice sample is optional.
+2. In the same settings, confirm this is a personal browser and select **Link this browser**. Linking a new browser replaces the previous link. Avoid shared devices.
+3. Next time select **Face sign in**, take a fresh photo and choose **Sign in with face**. The browser stores a random link for 30 days. Only its digest is stored in the private database. Login checks a single profile and never searches the class. A private pass remains available.
+4. Three failed photos lock the shortcut. Use your pass to link again, edit samples or choose **Disable face sign in**. Clearing browser storage loses the shortcut. A new pass or face sample revokes the previous link. The separate optional face check on pass login still applies when selected.
+
+A camera match is not liveness detection. A copied browser token and a convincing replay could lead to misuse. Keep browser access private. Raw login photos are processed in memory and never written to the attendance database.
+
+## Teacher photo and voice attendance
+
+Select **Attendance**, subject, date and period. Choose **Classroom photo**, **Voice attendance** or **Photo + voice**. Check the enrolled counts and obtain permission before capture. Use **Camera** for a class photo or **Upload photos** for existing classroom shots. For large groups, add closer views of each section. Each image should be JPEG or PNG under 12 MB and up to 16 megapixels. Use up to eight images total. For voice, have each person speak separately for 3–5 seconds with pauses.
+
+**Review attendance** shows the detection and match counts. The register combines the evidence into one row per approved student. Confirm uncertain and voice-only results, correct any mistakes and choose **Save attendance**. A student missing from the image is never automatically marked absent. **Manual / check-in** remains available without recording.
+
 ## Mark yourself present
 
 1. The teacher selects **Attendance**, the subject, today's date (India time) and period, then **Open check-in**. Share the eight-character code with students in the room. It expires in five minutes.
@@ -92,9 +109,9 @@ ENABLE_BIOMETRICS = false
 - Use a comma-separated allowlist for teacher emails. For first-time registration, choose **Teacher sign in → Register an approved teacher email** and confirm the email. Existing confirmed email accounts still work on that screen. Assign the correct role before first sign-in. Changes to a stored account’s email or role require administrator reconciliation.
 - A valid class code creates a pending enrollment. The app serializes requests per class and blocks duplicate roll numbers while pending or approved. Only approved members are included in the register. Leaving a class preserves past marks.
 - Teacher logins use Supabase Auth. Student passes use the same private Supabase PostgreSQL database and do not create entries in **Authentication → Users**. In the existing `nexa_v2.people` table, the `email` field holds a public roll number and reference for pass accounts. Their IDs use a separate prefix and a SHA-256 digest of a randomly generated 160-bit pass. The pass itself is never written to the database. Do not put passes in links, messages, exports or logs.
-- Membership is stored in `members`, class periods in `lectures` and attendance in `marks`. Check-ins use `checkin_windows` and `student_checkins`. Pass replacement uses `student_credentials` and `pass_recovery_requests`. Installations predating these features need their matching migrations before updating.
+- Membership is stored in `members`, class periods in `lectures` and attendance in `marks`. Check-ins use `checkin_windows` and `student_checkins`. Pass replacement uses `student_credentials` and `pass_recovery_requests`. Browser pairing uses `face_devices`. Installations predating these features need their matching migrations before updating.
 - One PostgreSQL transaction saves the whole roster. The key is class, local teaching date, period and student. A retry with identical marks adds nothing. Another set of marks for an existing period is rejected. Review all marks before saving. Corrections after saving require a separate authorized process.
-- Optional camera verification runs after email or private pass authentication and compares only with that signed-in profile. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.
+- Optional additional camera verification after pass authentication checks only that account. Direct face sign in requires a linked browser and a matching face. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.
 - If biometric use is approved, enable it only after obtaining permission, establishing a retention and recovery process and calibrating with separate consented captures. Students can enroll and remove templates in **Recognition settings**. Use **Manual register** when biometric use is inappropriate. Administrators must provide account recovery if a student cannot complete an optional camera check. Account authentication is still required after recovery.
 - The backend stores derived face and voice vectors in the private database. It does not write raw uploads to disk. Protect database access and backups. Deleting templates does not erase existing backups. Treat both original and derived biometric data as sensitive.
 - `FACE_DISTANCE`, `FACE_MARGIN`, `VERIFY_DISTANCE` and `VOICE_SIMILARITY` are experimental settings between 0 and 1. Defaults are illustrative. Measure wrong accepts, wrong rejects and ambiguous matches on held-out data before enabling. For enrollment, take a clear, front-facing photo alone. Small, cropped, blurry or unstable captures can be rejected. For voice attendance, have each student speak clearly for 3–5 seconds and leave a second of silence between speakers. The model needs multiple agreeing windows. Voice-only matches, missed students and ambiguous faces stay in review. These checks cannot detect every replay or separate people who talk over one another.

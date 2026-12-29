@@ -1,3 +1,4 @@
+from src.screens import face_signin
 from src.screens.pass_recovery import student_request
 import time
 
@@ -76,7 +77,9 @@ def home_screen(cfg, db):
     hero(
         "Campus portal",
         "Welcome to NexaAttend",
-        "Join a class, check your attendance or open the teacher register.",
+        "Sign in with your face or pass, join a class or open the teacher register."
+        if cfg.biometrics
+        else "Join a class, check your attendance or open the teacher register.",
     )
     if show_recovery(cfg):
         return
@@ -130,13 +133,16 @@ def home_screen(cfg, db):
     invite = st.query_params.get("join_code", "")[:32]
     view = st.radio(
         "Account",
-        ["Student sign in", "New student", "Teacher sign in"],
+        ["Student sign in", "New student", "Teacher sign in"]
+        + (["Face sign in"] if cfg.biometrics else []),
         index=1 if invite else 0,
         key="portal_join" if invite else "portal",
         horizontal=True,
         label_visibility="collapsed",
     )
-    if view == "New student":
+    if view == "Face sign in":
+        face_signin.sign_in(cfg, db, login)
+    elif view == "New student":
         with st.form("student_enrollment"):
             st.caption("Already have a pass? Sign in and use Join a class instead.")
             join_code = st.text_input("Class code", value=invite, max_chars=32)

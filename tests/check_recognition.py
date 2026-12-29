@@ -113,6 +113,21 @@ def run():
         raise AssertionError("Single-face check accepted an invalid capture")
     print("PASS · dlib enrollment, repeat capture, blur and multi-face rejection")
 
+    from src.database import face_signin, student_pass
+    from src.database.db import Store
+
+    db = Store()
+    db.register("T", "teacher@example.invalid", "Teacher", "teacher")
+    sid = db.create_subject("T", "Demo", "CS", "A")
+    private = student_pass.enroll(
+        cfg, db, db.subjects("T")[0]["invite"], "Example", "1"
+    )
+    account, access, _ = student_pass.sign_in(cfg, db, private)
+    db.membership("T", sid, account["id"], "approve")
+    db.update_templates(account["id"], face=profile)
+    token = face_signin.link(cfg, db, access)
+    assert face_signin.sign_in(cfg, db, token, capture)[0]["id"] == account["id"]
+    print("PASS · paired camera sign-in with a synthetic portrait")
     speakers = ["slt", "awb", "rms", "kal16"]
     enroll = "This is a practice recording for our attendance register in the computer science class."
     probe = "We are here to learn together this morning and I am ready for the lesson."
@@ -141,7 +156,11 @@ def run():
     combined = wav(
         np.concatenate([np.r_[x, np.zeros(16000)] for x in clips + [clips[0]]])
     )
-    rows, unknown, repeats = classroom(records, [capture, capture], combined, cfg)
+    stats = {}
+    rows, unknown, repeats = classroom(
+        records, [capture, capture], combined, cfg, stats=stats
+    )
+    assert stats == dict(photos=1, audio=True, detected=1, matched=1, voices=4)
     assert (len(rows), unknown, repeats) == (4, 0, 1)
     assert rows[0]["Evidence"] == "Photo 1 + Voice" and rows[0]["Status"] == "Present"
     assert all(r["Evidence"] == "Voice" and r["Status"] == "Review" for r in rows[1:])

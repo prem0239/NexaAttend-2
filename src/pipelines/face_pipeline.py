@@ -102,6 +102,45 @@ def _single_box(image, detector):
     return a
 
 
+def _group_boxes(image, detector):
+    """Keep the full frame for large faces and scan overlapping tiles for back rows."""
+    height, width = image.shape[:2]
+    if max(height, width) <= 1200:
+        return detector(image, 1)
+    import dlib
+
+    boxes = list(detector(image, 0))
+    # A halo gives a face on a tile boundary enough surrounding pixels.
+    # Keep only centers in the tile interior. Never merge close classmates.
+    step, halo = 900, 100
+    for top in range(0, height, step):
+        for left in range(0, width, step):
+            x, y = max(0, left - halo), max(0, top - halo)
+            tile = np.ascontiguousarray(
+                image[y : top + step + halo, x : left + step + halo]
+            )
+            for box in detector(tile, 1):
+                if not 60 <= min(box.width(), box.height()) <= 110:
+                    continue
+                cx, cy = x + box.center().x, y + box.center().y
+                if not (left <= cx < left + step and top <= cy < top + step):
+                    continue
+                if any(
+                    math.hypot(b.center().x - cx, b.center().y - cy)
+                    < 0.4 * min(b.width(), box.width())
+                    for b in boxes
+                ):
+                    continue
+                boxes.append(
+                    dlib.rectangle(
+                        x + box.left(), y + box.top(), x + box.right(), y + box.bottom()
+                    )
+                )
+                if len(boxes) > 120:
+                    raise ValueError("Split this class into smaller groups.")
+    return boxes
+
+
 def get_face_embeddings(image_np, *, include_rejected=False):
     """Encode classroom faces in small batches. Keep rejected slots for reporting."""
     if (
@@ -115,10 +154,7 @@ def get_face_embeddings(image_np, *, include_rejected=False):
     image = np.ascontiguousarray(image_np)
     detector, landmarks, encoder, lock = load_dlib_models()
     with lock:
-        # Use one scale for a group so a large face cannot suppress a scan
-        # for smaller faces, and the same box is never submitted twice.
-        upsample = int(max(image.shape[:2]) <= 1200)
-        boxes = detector(image, upsample)
+        boxes = _group_boxes(image, detector)
         if len(boxes) > 120:
             raise ValueError("Split this class into smaller groups.")
         output = [None] * len(boxes)

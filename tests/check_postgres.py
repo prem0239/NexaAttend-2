@@ -106,6 +106,21 @@ def run(uri):
     assert len(db.roster("T", sid)) == 3
     marks[person["id"]] = True
     assert db.save("T", sid, "2026-12-02", 1, marks) == "saved"
+    from src.database import face_signin
+    from src.pipelines.logic import sample_vectors
+    from unittest.mock import patch
+
+    enabled = Settings(demo=False, biometrics=True)
+    db.update_templates(person["id"], face=sample_vectors(0.1))
+    face_token = face_signin.link(
+        enabled, db, student_pass.sign_in(cfg, db, passes[0])[1]
+    )
+    with patch("src.database.face_signin.one_face", return_value=sample_vectors(0.13)):
+        assert (
+            face_signin.sign_in(enabled, db, face_token, b"photo")[0]["id"]
+            == person["id"]
+        )
+    print("PASS · Face link and sign in with restricted database role")
     from src.database import pass_recovery as recovery
 
     tickets = [recovery.request(db, invite, "CS-07") for _ in range(2)]
@@ -122,6 +137,7 @@ def run(uri):
     with ThreadPoolExecutor(max_workers=2) as threads:
         winners = list(filter(None, threads.map(approve, tickets)))
     assert len(winners) == 1
+    assert not db.list("SELECT * FROM face_devices")
     replacement = recovery.claim(db, winners[0])
     assert student_pass.sign_in(cfg, db, replacement)[0]["id"] == person["id"]
     print("PASS · Concurrent recovery approves exactly one replacement")

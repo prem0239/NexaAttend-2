@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from src.pipelines.logic import verify_linked_face
 
 from .db import Store
+from . import face_signin
 from .student_pass import StudentSession, is_pass_student
 
 
@@ -103,6 +104,10 @@ def check_session(cfg, db, session):
             or getattr(access, "credential", None)
             != (person["pass_hash"] or person["id"])
             or access.expires <= time.time()
+        ):
+            return None
+        if getattr(access, "device_hash", "") and not face_signin.active(
+            cfg, db, person["id"], access.device_hash
         ):
             return None
         return person

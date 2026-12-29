@@ -95,12 +95,21 @@ CREATE TABLE student_checkins (
 );
 CREATE INDEX checkins_by_student ON student_checkins(student,day);
 -- END CHECKINS
+-- BEGIN FACE SIGNIN
+CREATE TABLE face_devices (
+  student TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
+  device_hash TEXT NOT NULL UNIQUE,
+  expires_at BIGINT NOT NULL,
+  failures INTEGER NOT NULL DEFAULT 0 CHECK(failures BETWEEN 0 AND 3)
+);
+-- END FACE SIGNIN
 -- END SHARED TABLES
 
   REVOKE ALL ON ALL TABLES IN SCHEMA nexa_v2 FROM PUBLIC;
   GRANT USAGE ON SCHEMA nexa_v2 TO nexa_app;
   GRANT SELECT, INSERT, DELETE, UPDATE(code,expires_at) ON checkin_windows TO nexa_app;
   GRANT SELECT, INSERT ON student_checkins TO nexa_app;
+  GRANT SELECT, INSERT, DELETE, UPDATE(failures) ON face_devices TO nexa_app;
   GRANT SELECT, INSERT ON people, subjects, members, lectures, marks TO nexa_app;
   GRANT SELECT, INSERT, UPDATE(pass_hash) ON student_credentials TO nexa_app;
   GRANT SELECT, INSERT, UPDATE(status), DELETE ON pass_recovery_requests TO nexa_app;
