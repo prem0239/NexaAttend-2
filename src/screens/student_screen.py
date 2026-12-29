@@ -1,3 +1,4 @@
+from src.screens import reports
 from src.database import checkins
 from src.screens.checkins import student_form
 import streamlit as st
@@ -25,8 +26,7 @@ def student_screen(cfg, db, account):
             st.info(
                 "Show your teacher the reference above for approval. Keep your pass private."
             )
-            if st.button("Check approval", icon=":material/refresh:"):
-                st.rerun()
+            st.button("Check approval", icon=":material/refresh:")
     a, b, c = st.columns(3)
     a.metric("Attendance", percent)
     b.metric("Attended", present)
@@ -45,17 +45,15 @@ def student_screen(cfg, db, account):
     if tab == "My classes":
         if not subjects:
             st.info("Use your teacher’s join code to request your first class.")
-        submitted = {}
+        windows = {}
         if not cfg.demo and any(s["approved"] for s in subjects):
-            st.caption(
-                "To mark yourself present, ask your teacher for today's five-minute attendance code. Use the code under your class below."
+            st.button("Refresh classes", icon=":material/refresh:")
+            windows = checkins.student_status(db, uid)
+            subjects.sort(
+                key=lambda s: (
+                    not any(not r["submitted"] for r in windows.get(s["id"], []))
+                )
             )
-            for item in db.list(
-                "SELECT subject,period FROM student_checkins WHERE student=? AND day=? ORDER BY period",
-                uid,
-                checkins.today(),
-            ):
-                submitted.setdefault(item["subject"], []).append(item["period"])
         cols = st.columns(2)
         for i, s in enumerate(subjects):
             with cols[i % 2]:
@@ -64,7 +62,7 @@ def student_screen(cfg, db, account):
                 if not s["approved"]:
                     st.caption("Waiting for teacher approval")
                 elif not cfg.demo:
-                    student_form(db, uid, s["id"], submitted.get(s["id"], []))
+                    student_form(db, uid, s["id"], windows.get(s["id"], []))
                 with st.expander("Membership · " + s["code"] + " · " + s["section"]):
                     st.caption(
                         "Leaving hides this class’s marks until you are approved again."
@@ -87,19 +85,28 @@ def student_screen(cfg, db, account):
                 [""] + list(names),
                 format_func=lambda x: names.get(x, "All subjects"),
             )
-            st.dataframe(
+            selected = reports.month_filter(
+                [m for m in logs if not filter_id or m["id"] == filter_id],
+                "history_month_" + filter_id,
+            )
+            if not selected:
+                st.info("No lectures for this month.")
+                return
+            attended = sum(m["present"] for m in selected)
+            st.caption(
+                f"{attended} of {len(selected)} attended · {attended / len(selected):.1%} for this selection"
+            )
+            reports.render(
                 [
                     {
                         "Date": m["day"],
                         "Period": m["period"],
-                        "Subject": m["name"],
+                        "Subject": names[m["id"]],
                         "Status": "Present" if m["present"] else "Absent",
                     }
-                    for m in logs
-                    if not filter_id or m["id"] == filter_id
+                    for m in selected
                 ],
-                hide_index=True,
-                width="stretch",
+                "my_attendance.csv",
             )
     elif tab == "Join a class":
         with st.form("enroll"):
@@ -147,7 +154,7 @@ def settings(db, account):
         )
         audio = st.audio_input("Speak clearly for five seconds") if record else None
         gate = st.checkbox(
-            "Also require a face check after password sign-in",
+            "Also require a face check after signing in",
             value=bool(account["face_gate"]),
         )
         if gate:
@@ -158,15 +165,31 @@ def settings(db, account):
             if camera and not image or record and not audio:
                 st.warning("Finish capturing the selected samples.")
                 return
-            try:
-                fv = one_face(image.getvalue()) if image else None
-                vv = get_voice_embedding(audio.getvalue()) if audio else None
-                db.update_templates(uid, fv, vv, gate)
-            except Exception:
-                st.error(
-                    "Use one well-lit face for verification and a clear speech sample for voice. No changes were confirmed."
+            if gate and not (info["has_photo"] or image):
+                st.warning(
+                    "Capture a face sample before enabling the extra face check."
                 )
                 return
+            if not image and not audio and gate == bool(account["face_gate"]):
+                st.info(
+                    "Choose a sample to capture or change the face check setting first."
+                )
+                return
+            try:
+                fv = one_face(image.getvalue()) if image else None
+            except (ValueError, OSError):
+                st.warning(
+                    "Retake your photo with one face in view. Move closer and use even lighting. No changes saved."
+                )
+                return
+            try:
+                vv = get_voice_embedding(audio.getvalue()) if audio else None
+            except (ValueError, OSError):
+                st.warning(
+                    "Record five seconds of clear speech in a quiet room. Only one person should speak. No changes saved."
+                )
+                return
+            db.update_templates(uid, fv, vv, gate)
             flash("Recognition preferences saved.")
     if info["has_photo"] or info["has_audio"]:
         remove = st.checkbox("Delete both templates and turn off the extra face check")

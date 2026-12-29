@@ -20,12 +20,12 @@ def theme():
     .nx-hero strong{font:680 clamp(24px,3vw,31px)/1.35 system-ui;display:block;letter-spacing:-.7px}
     .nx-hero small{font:500 14px/1.6 system-ui;color:#c1d9df}
     .nx-hero .nx-overline{color:#78dec9;margin-bottom:8px}
-    div[data-testid="stMetric"]{background:#fff;padding:12px 18px;border:1px solid #879ca74d;border-radius:14px}
+    div[data-testid="stMetric"]{background:var(--background-color,transparent);padding:12px 18px;border:1px solid #879ca74d;border-radius:14px}
     div[data-testid="stMetricValue"]{font-size:1.75rem;font-weight:650}
     .stButton>button[kind="primary"],.stFormSubmitButton>button[kind="primary"]{
        background:#087465;border-color:#087465;color:white}
     @media(max-width:600px){.block-container{padding:3.5rem 1rem 2rem}.nx-hero{padding:18px}}
-    div[data-testid="stForm"]{background:#fff;border-radius:17px;padding:1.35rem}
+    div[data-testid="stForm"]{background:var(--background-color,transparent);border-radius:17px;padding:1.35rem}
     .nx-hero{position:relative;overflow:hidden;background:linear-gradient(110deg,#10293C 30%,#154D54)}
     .nx-hero:after{content:"";position:absolute;right:-42px;top:-90px;width:202px;height:202px;
         box-shadow:0 0 0 25px #61e9bf0f,0 0 0 48px #61e9bf0f,0 0 0 74px #61e9bf0f;
@@ -34,7 +34,15 @@ def theme():
     .nx-subject{font-size:1.15rem;font-weight:660;padding:5px 0}
     .nx-bar{height:8px;background:#d5e3e9;border-radius:6px;overflow:hidden}
     .nx-bar div{background:#087465;height:100%}
-    .nx-note{font:500 14px/1.5 system-ui;color:#486277}
+    .nx-hero strong,.nx-subject{overflow-wrap:anywhere}
+    .nx-hero strong,.nx-hero small{position:relative;z-index:1}
+    @media(max-width:640px){
+      .block-container{padding:4rem 1rem 2rem}
+      div[data-testid="stForm"]{padding:1rem}
+      div[data-testid="stMetric"]{padding:.5rem .85rem}
+      div[data-testid="stMetricValue"]{font-size:1.35rem}
+      .stButton button,.stFormSubmitButton button{min-height:46px}
+    }
     </style>
     """,
         unsafe_allow_html=True,
@@ -48,32 +56,56 @@ def banner():
     )
 
 
-def review(rows, roster, key, save):
+def review(rows, roster, key, save, *, cards=False):
     """Always use the original roster to validate user-edited statuses."""
     st.subheader("Review attendance")
-    st.caption(
-        "Check every suggestion. Select the status cell to correct a mark. Review means no decision yet."
-    )
-    edited = st.data_editor(
-        rows,
-        key="grid_" + key,
-        hide_index=True,
-        disabled=["ID", "Student", "Evidence", "Account"],
-        width="stretch",
-        num_rows="fixed",
-        column_config={
-            "ID": st.column_config.NumberColumn(
-                label="Row", format="%d", width="small"
-            ),
-            "Evidence": st.column_config.TextColumn("Evidence", width="medium"),
-            "Status": st.column_config.SelectboxColumn(
-                "Status",
-                options=["Review", "Present", "Absent"],
-                required=True,
-                width="medium",
-            ),
-        },
-    )
+
+    def reset_confirmation():
+        st.session_state["check_" + key] = False
+
+    if cards:
+        edited = []
+        for row in rows:
+            with st.container(border=True):
+                st.text(row["Student"])
+                st.caption(row["Account"])
+                st.caption("Evidence · " + row["Evidence"])
+                options = ["Review", "Present", "Absent"]
+                status = st.radio(
+                    "Attendance for " + row["Student"],
+                    options,
+                    index=options.index(row["Status"]),
+                    horizontal=True,
+                    label_visibility="collapsed",
+                    key=f"mark_{key}_{row['ID']}",
+                    on_change=reset_confirmation,
+                )
+                edited.append({**row, "Status": status})
+    else:
+        st.caption(
+            "Select a status cell to change a mark. Resolve every Review before saving."
+        )
+        edited = st.data_editor(
+            rows,
+            key="grid_" + key,
+            on_change=reset_confirmation,
+            hide_index=True,
+            disabled=["ID", "Student", "Evidence", "Account"],
+            width="stretch",
+            num_rows="fixed",
+            column_config={
+                "ID": st.column_config.NumberColumn(
+                    label="Row", format="%d", width="small"
+                ),
+                "Evidence": st.column_config.TextColumn("Evidence", width="medium"),
+                "Status": st.column_config.SelectboxColumn(
+                    "Status",
+                    options=["Review", "Present", "Absent"],
+                    required=True,
+                    width="medium",
+                ),
+            },
+        )
     cols = st.columns(3)
     for col, choice in zip(cols, ["Present", "Absent", "Review"]):
         col.metric(choice, sum(row["Status"] == choice for row in edited))

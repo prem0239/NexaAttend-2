@@ -14,7 +14,7 @@ from src.database.db import Conflict
 from src.pipelines.logic import match_photo, sample_vectors as v, decisions
 from src.pipelines.attendance import classroom
 from src.pipelines.voice_pipeline import identify_speaker
-from src.screens.teacher_screen import csv_safe
+from src.screens.reports import csv_safe
 
 
 class Register(unittest.TestCase):
@@ -189,6 +189,45 @@ class Flow(unittest.TestCase):
             ).run()
             self.assertTrue(a.error)
             self.assertFalse(a.button)
+
+    def test_reports(self):
+        from src.screens.reports import summary
+
+        data = summary(
+            [
+                dict(email=account, name="Same name", present=present)
+                for account, present in [("A", 1), ("B", 0), ("A", 0)]
+            ]
+        )
+        self.assertEqual([r["Attendance"] for r in data], ["50.0%", "0.0%"])
+        a = self.start()
+        a.button[0].click().run()
+        a.radio[0].set_value("Records").run()
+        next(r for r in a.radio if r.label == "Report").set_value(
+            "Student summary"
+        ).run()
+        self.assertFalse(a.error or a.exception)
+        self.assertIn("Attendance", a.dataframe[0].value.columns)
+
+    def test_card_review(self):
+        a = self.start()
+        a.button[0].click().run()
+        a.radio[1].set_value("Manual register").run()
+        next(t for t in a.toggle if t.label == "Mobile review").set_value(True).run()
+        next(b for b in a.button if b.label == "Review attendance").click().run()
+        marks = [r for r in a.radio if r.label.startswith("Attendance for ")]
+        self.assertEqual(len(marks), 6)
+        for r in marks:
+            r.set_value("Present")
+        a.run()
+        a.checkbox[0].check().run()
+        self.assertFalse(a.button[-1].disabled)
+        a.radio[1].set_value("Absent").run()
+        self.assertTrue(a.button[-1].disabled)
+        a.checkbox[0].check().run()
+        a.button[-1].click().run()
+        self.assertFalse(a.error or a.exception)
+        self.assertEqual(a.dataframe[0].value.Status.tolist().count("Absent"), 1)
 
 
 if __name__ == "__main__":

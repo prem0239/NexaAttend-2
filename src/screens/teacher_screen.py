@@ -4,7 +4,7 @@ from src.screens.pass_recovery import teacher_requests
 from datetime import datetime, timezone, timedelta
 import io
 from uuid import uuid4
-import pandas as pd
+from src.screens import reports
 import streamlit as st
 from src.pipelines.attendance import classroom
 from src.ui.base_layout import hero, flash, review
@@ -165,7 +165,7 @@ def capture(cfg, db, uid, subject):
         return
     if "draft" not in st.session_state:
         if not cfg.demo and day == today:
-            show_window(db, uid, sid, stamp, period)
+            show_window(db, uid, sid, stamp, period, subject["enrolled"])
         uploads = []
         camera = audio = None
         sample = False
@@ -205,7 +205,24 @@ def capture(cfg, db, uid, subject):
                             "Record each person separately with pauses",
                             key="clip_" + key,
                         )
-                    st.caption("Up to 8 photos. Keep the voice clip under 90 seconds.")
+                    st.caption(
+                        "Up to 8 photos including the camera. Keep the voice clip under 90 seconds. Voice matches require review."
+                    )
+                    if len(uploads or []) + int(camera is not None) > 8:
+                        st.warning(
+                            "Remove a photo to stay within the eight-photo limit."
+                        )
+                        allow = False
+                    elif not (uploads or camera or audio):
+                        st.info(
+                            "Add a photo or a recording, or turn off suggestions to review manually."
+                        )
+                        allow = False
+        cards = st.toggle(
+            "Mobile review",
+            help="Show one card per student instead of a wide table.",
+            key="cards_" + key,
+        )
         if not st.button(
             "Review attendance",
             type="primary",
@@ -220,6 +237,16 @@ def capture(cfg, db, uid, subject):
         roster = db.roster(uid, sid, profiles=use_profiles)
         if not roster:
             st.info("The roster changed. Please reload.")
+            return
+        if images and not any(p.get("face") for p in roster):
+            st.warning(
+                "This class has no enrolled face samples. Use the manual register or ask students to enroll in Recognition settings."
+            )
+            return
+        if audio and not any(p.get("voice") for p in roster):
+            st.warning(
+                "This class has no enrolled voice samples. Remove the recording or ask students to enroll in Recognition settings."
+            )
             return
         try:
             with st.spinner("Preparing the class register…"):
@@ -251,6 +278,7 @@ def capture(cfg, db, uid, subject):
                 )
                 if "Ambiguous face" not in evidence:
                     row["Status"] = "Present"
+        st.session_state.review_cards = cards
         st.session_state.draft = (
             submitted,
             scope,
@@ -290,13 +318,13 @@ def capture(cfg, db, uid, subject):
             else f"Saved attendance for {len(mapped)} students."
         )
 
-    review(rows, set(range(1, len(ids) + 1)), key, save)
-
-
-def csv_safe(v):
-    if isinstance(v, str) and v.lstrip().startswith(("=", "+", "-", "@")):
-        return "'" + v
-    return v
+    review(
+        rows,
+        set(range(1, len(ids) + 1)),
+        key,
+        save,
+        cards=st.session_state.get("review_cards", False),
+    )
 
 
 def records(db, uid, subject, lecture=None):
@@ -305,6 +333,20 @@ def records(db, uid, subject, lecture=None):
         st.info("No saved lectures for this class yet.")
         return
     if not lecture:
+        rows = reports.month_filter(rows, "teacher_month_" + subject["id"])
+        if not rows:
+            st.info("No lectures for this month.")
+            return
+        if (
+            st.radio("Report", ["Lecture details", "Student summary"], horizontal=True)
+            == "Student summary"
+        ):
+            totals = reports.summary(rows)
+            st.caption(
+                f"{len(totals)} students · Percentages include only lectures with a saved mark for each student."
+            )
+            reports.render(totals, "student_summary.csv")
+            return
         options = list(dict.fromkeys((r["day"], r["period"]) for r in rows))
         lecture = st.selectbox(
             "Filter records",
@@ -318,7 +360,7 @@ def records(db, uid, subject, lecture=None):
     st.caption(
         f"{n} present   ·   {len(filtered) - n} absent   ·   {len(filtered)} marks"
     )
-    frame = pd.DataFrame(
+    reports.render(
         [
             {
                 "Date": r["day"],
@@ -328,13 +370,6 @@ def records(db, uid, subject, lecture=None):
                 "Status": "Present" if r["present"] else "Absent",
             }
             for r in filtered
-        ]
-    )
-    st.dataframe(frame, width="stretch", hide_index=True)
-    st.download_button(
-        "Download CSV",
-        frame.map(csv_safe).to_csv(index=False).encode("utf-8-sig"),
-        file_name="attendance.csv",
-        mime="text/csv",
-        icon=":material/download:",
+        ],
+        "attendance.csv",
     )

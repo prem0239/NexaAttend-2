@@ -80,6 +80,8 @@ def run(uri):
         assert sorted(threads.map(tap, range(2))) == [False, True]
     seen = checkins.close_for_review(db, "T", sid, day, 20)
     assert seen == {"A"}
+    assert checkins.student_status(db, "A")[sid][0]["submitted"] == 1
+    assert checkins.student_status(db, "B") == {}
     assert db.save("T", sid, day, 20, marks, reviewed_checkins=seen) == "saved"
     assert checkins.window(db, "T", sid, day, 20) is None
     print("PASS · Concurrent check-ins counted once and finalized")

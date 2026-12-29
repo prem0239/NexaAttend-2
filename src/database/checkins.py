@@ -107,3 +107,24 @@ def close_for_review(db, teacher, sid, day, period):
                 period,
             ).fetchall()
         }
+
+
+def student_status(db, uid):
+    """Return only timing and this student's submission status, never the code."""
+    rows = db.list(
+        """SELECT w.subject, w.period, w.expires_at,
+                  CASE WHEN c.student IS NULL THEN 0 ELSE 1 END AS submitted
+           FROM checkin_windows w
+           JOIN members m ON m.subject=w.subject AND m.student=? AND m.approved=1
+           LEFT JOIN student_checkins c ON c.student=m.student AND c.subject=w.subject
+             AND c.day=w.day AND c.period=w.period
+           WHERE w.day=? AND (w.expires_at>? OR c.student IS NOT NULL)
+           ORDER BY w.period""",
+        uid,
+        today(),
+        int(time.time()),
+    )
+    by_class = {}
+    for row in rows:
+        by_class.setdefault(row["subject"], []).append(row)
+    return by_class

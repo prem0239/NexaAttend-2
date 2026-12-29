@@ -58,3 +58,15 @@ class Checkins(TestCase):
         self.assertFalse(db.list("SELECT * FROM student_checkins"))
         with self.assertRaises(Conflict):
             checkins.open_window(*self.scope)
+
+    def test_student_status_exposes_no_code(self):
+        db = self.db
+        self.assertFalse(checkins.student_status(db, "b"))
+        shown = checkins.student_status(db, "a")[self.sid]
+        self.assertEqual(shown[0]["submitted"], 0)
+        self.assertNotIn("code", shown[0])
+        checkins.submit(db, "a", self.sid, self.code)
+        checkins.close_for_review(*self.scope)
+        self.assertEqual(checkins.student_status(db, "a")[self.sid][0]["submitted"], 1)
+        db.save(*self.scope[1:], {"a": True}, reviewed_checkins={"a"})
+        self.assertFalse(checkins.student_status(db, "a"))

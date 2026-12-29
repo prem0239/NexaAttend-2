@@ -293,20 +293,31 @@ class School(TestCase):
         db.membership("teacher", sid, uid, "approve")
         teacher = self.app
         self.login(self.owner)
-        self.submit("Open check-in")
-        code = teacher.code[0].value
-        self.assertEqual(len(code), 8)
         self.app = student = AppTest.from_file(
             str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=15
         ).run()
         student.text_input[0].set_value(private)
         self.submit("Sign in")
         self.assertFalse(student.code)
+        self.assertTrue(
+            next(b for b in student.button if b.label == "Mark myself present").disabled
+        )
+        self.app = teacher
+        self.submit("Open check-in")
+        code = teacher.code[0].value
+        self.assertEqual(len(code), 8)
+        self.app = student
+        self.submit("Refresh classes")
+        self.assertTrue(any("Check-in open" in i.value for i in student.info))
         student.text_input[0].set_value(code.lower())
         self.submit("Mark myself present")
         self.assertIn("Checked in", student.success[0].value)
         self.assertFalse(db.history(uid))
+        self.assertTrue(
+            next(b for b in student.button if b.label == "Mark myself present").disabled
+        )
         self.app = teacher
+        self.submit("Close check-in")
         self.submit("Review attendance")
         self.assertEqual(teacher.dataframe[0].value["Status"].tolist(), ["Present"])
         teacher.checkbox[0].check().run()

@@ -6,7 +6,7 @@ from src.database.db import Conflict
 from src.ui.base_layout import flash
 
 
-def show_window(db, teacher, sid, day, period):
+def show_window(db, teacher, sid, day, period, enrolled):
     current = checkins.window(db, teacher, sid, day, period)
     with st.container(border=True):
         st.write("**Student check-in**")
@@ -18,7 +18,15 @@ def show_window(db, teacher, sid, day, period):
                 f"Share this attendance code in class. Period {period} closes at {end} IST or when you start review."
             )
             st.code(current["code"], language=None)
-            st.button("Refresh check-ins")
+            a, b = st.columns(2)
+            a.button("Refresh check-ins", icon=":material/refresh:", width="stretch")
+            if b.button(
+                "Close check-in", width="stretch", key=f"close_{sid}_{day}_{period}"
+            ):
+                checkins.close_for_review(db, teacher, sid, day, period)
+                flash(
+                    "Check-in closed. Review the submissions before saving attendance."
+                )
         else:
             st.caption(
                 "Optional. Share a five-minute code with students in the room. You confirm the final marks."
@@ -27,17 +35,37 @@ def show_window(db, teacher, sid, day, period):
                 checkins.open_window(db, teacher, sid, day, period)
                 st.rerun()
         if current:
-            st.write(f"Checked in · {current['total']}")
+            count = current["total"]
+            st.progress(
+                min(1.0, count / max(1, enrolled)),
+                text=f"{count} of {enrolled} checked in",
+            )
             st.caption(
                 "Review attendance closes check-in. Reopening keeps existing submissions."
             )
 
 
-def student_form(db, uid, sid, submitted):
-    if submitted:
-        st.caption(
-            "Awaiting teacher review for period " + ", ".join(str(p) for p in submitted)
+def student_form(db, uid, sid, windows):
+    has_open = False
+    for row in windows:
+        period = row["period"]
+        if row["submitted"]:
+            st.success(f"Period {period} · Checked in. Waiting for teacher review.")
+        elif row["expires_at"] > time.time():
+            end = datetime.fromtimestamp(row["expires_at"], checkins.IST).strftime(
+                "%I:%M:%S %p"
+            )
+            st.info(f"Period {period} · Check-in open until {end} IST")
+            has_open = True
+    if not has_open:
+        if not windows:
+            st.caption(
+                "No open check-in. Choose Refresh classes when your teacher shares the attendance code."
+            )
+        st.button(
+            "Mark myself present", key="closed_" + sid, disabled=True, width="stretch"
         )
+        return
     with st.form("checkin_" + sid, clear_on_submit=True):
         code = st.text_input(
             "Attendance code",

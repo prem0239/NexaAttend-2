@@ -17,8 +17,12 @@ Students need a class code only for enrollment. They can sign in again with thei
 ## Mark yourself present
 
 1. The teacher selects **Attendance**, the subject, today's date (India time) and period, then **Open check-in**. Share the eight-character code with students in the room. It expires in five minutes.
-2. Approved students open **My classes**, enter the attendance code under the matching subject and choose **Mark myself present**. Each student gets one submission per period. The class join code is separate.
-3. The teacher chooses **Review attendance** to close check-in. Check submissions against the class before saving. A shared code alone cannot prove physical presence. Discarding the draft and reopening check-in retains existing submissions. Saving replaces temporary check-ins with the final register. Students can see their marks in **History**.
+2. Approved students open **My classes**, select **Refresh classes** to see open periods, enter the attendance code under the matching subject and choose **Mark myself present**. Each student gets one submission per period. The class join code is separate.
+3. The teacher can choose **Refresh check-ins** to see the count and **Close check-in** to stop submissions early. **Review attendance** also closes check-in. For phones, enable **Mobile review** before opening the register. Check submissions against the class before saving. A shared code alone cannot prove physical presence. Discarding the draft and reopening check-in retains existing submissions. Saving replaces temporary check-ins with the final register. Students can see their marks in **History**.
+
+## Attendance reports
+
+Teachers can open **Records**, pick a month or all months, then choose **Lecture details** or **Student summary**. The summary uses the saved marks for each account, so students with the same name stay separate. Students can filter their own **History** by subject and month. **Download CSV** exports the selected view. Pending check-ins appear only after the teacher saves the lecture.
 
 ## Lost or exposed student pass
 
@@ -88,7 +92,7 @@ ENABLE_BIOMETRICS = false
 - Use a comma-separated allowlist for teacher emails. For first-time registration, choose **Teacher sign in → Register an approved teacher email** and confirm the email. Existing confirmed email accounts still work on that screen. Assign the correct role before first sign-in. Changes to a stored account’s email or role require administrator reconciliation.
 - A valid class code creates a pending enrollment. The app serializes requests per class and blocks duplicate roll numbers while pending or approved. Only approved members are included in the register. Leaving a class preserves past marks.
 - Teacher logins use Supabase Auth. Student passes use the same private Supabase PostgreSQL database and do not create entries in **Authentication → Users**. In the existing `nexa_v2.people` table, the `email` field holds a public roll number and reference for pass accounts. Their IDs use a separate prefix and a SHA-256 digest of a randomly generated 160-bit pass. The pass itself is never written to the database. Do not put passes in links, messages, exports or logs.
-- Membership is stored in `members`, class periods in `lectures` and attendance in `marks`. No schema changes are required for an existing NexaAttend 2 project.
+- Membership is stored in `members`, class periods in `lectures` and attendance in `marks`. Check-ins use `checkin_windows` and `student_checkins`. Pass replacement uses `student_credentials` and `pass_recovery_requests`. Installations predating these features need their matching migrations before updating.
 - One PostgreSQL transaction saves the whole roster. The key is class, local teaching date, period and student. A retry with identical marks adds nothing. Another set of marks for an existing period is rejected. Review all marks before saving. Corrections after saving require a separate authorized process.
 - Optional camera verification runs after email or private pass authentication and compares only with that signed-in profile. No nearest-neighbor result can open another student’s account. The session expires in at most 45 minutes. This version does not implement a liveness detector.
 - If biometric use is approved, enable it only after obtaining permission, establishing a retention and recovery process and calibrating with separate consented captures. Students can enroll and remove templates in **Recognition settings**. Use **Manual register** when biometric use is inappropriate. Administrators must provide account recovery if a student cannot complete an optional camera check. Account authentication is still required after recovery.
